@@ -13,8 +13,9 @@ A chronological record of the decisions in this project and the evidence behind 
 6. [Designing dataset v2](#6-designing-dataset-v2-nov-19)
 7. [Implementing and verifying v2](#7-implementing-and-verifying-v2-nov-19)
 8. [Reproducibility across CPU architectures](#8-reproducibility-across-cpu-architectures)
-9. [Deviations from the proposal](#deviations-from-the-proposal)
-10. [Open items](#open-items)
+9. [Pix2Pix on v2](#9-pix2pix-on-v2-nov-19)
+10. [Deviations from the proposal](#deviations-from-the-proposal)
+11. [Open items](#open-items)
 
 ---
 
@@ -228,6 +229,32 @@ The v2 fingerprint matched on two x86-64 machines: the Linux container and Colab
 
 **Decision.** The differences are far below the image noise (std ≈ 1–17 grey levels), but for a clean comparison **all training and evaluation runs on x86** (Colab and the cluster). The notebook checks the fingerprint and warns if it differs.
 
+## 9. Pix2Pix on v2 (Nov 19)
+
+*Colab, NVIDIA L4 (no A100 was available), 25 epochs, 1.87 GPU-hours for training (1.93 h in total).*
+
+The classical baselines computed on Colab came out byte-identical to our local x86 run, which confirms Colab used exactly the team's v2 data.
+
+The last notebook cell's download hung in the browser. That cell had been set to save to Drive only *after* the download, so the stuck download blocked the save. The cell now saves to Drive first, keeps a copy of the zip on Drive, and downloads last.
+
+**Results** (test split; full analysis in [`results/pix2pix_v2/analysis.md`](../results/pix2pix_v2/analysis.md)):
+
+| Method | DSR | s=1 | s=2 | s=3 | s=4 | s=5 | Gaussian | Defocus | Motion |
+|---|---|---|---|---|---|---|---|---|---|
+| Wiener, true kernel | 51.9% | 100 | 85.0 | 56.8 | 18.9 | 7.0 | 64.3 | 51.2 | 38.9 |
+| **Pix2Pix** | **58.1%** | 89.5 | 82.8 | 69.3 | 36.8 | 19.1 | 83.1 | 62.2 | 25.8 |
+
+PSNR is 39.1 dB (Wiener: 11.2), SSIM 0.847, and latency 2.7 ms/image on the L4.
+
+**What we learned:**
+- **Pix2Pix is the strongest method overall.** It wins most at high severity, without kernel knowledge, and turns none of the 240 already-decodable inputs into failures.
+- **It is weakest on motion blur.** All 52 of its failures at s ≤ 2 are motion blur, where oracle Wiener does better.
+- **Failures are all-or-nothing hallucinations.** The output is a crisp QR code with correct finder patterns but wrong data modules: median PSNR 14 dB on failures vs. 68 dB on successes.
+- **Pix2Pix and Wiener succeed on different images.** Either-one-decodes would be 65.8%.
+- **Smaller modules (v3) and lower capture resolution hurt most.**
+
+**Consequence for the DDPM.** v2 does what it was designed for: neither classical methods nor Pix2Pix saturate it. The comparison should focus on motion blur and s ≥ 4, and on whether a sampling model handles ambiguity better than a model that confidently hallucinates. A best-of-N evaluation with the decoder as a checker is a natural extra experiment for the DDPM. Pix2Pix keeps dropout on at test time, so it can be given the same treatment.
+
 ## Deviations from the proposal
 
 | # | Proposal | What we did | Why | Where |
@@ -236,13 +263,14 @@ The v2 fingerprint matched on two x86-64 machines: the Linux container and Colab
 | 2 | QR-Restore-10K (Gaussian blur) as the benchmark | **v2 camera-capture dataset** as the main benchmark; v1 kept as a motivating result | Pix2Pix scored 100% and Wiener 97% on v1, so it can't compare GAN vs. diffusion | §4–7 |
 | 3 | Reproduce Pix2Pix's "published validation L1" on Facades | Retrain vs. the authors' released checkpoint, same metrics and images | We found no numeric Facades result in the paper to match | §3, §5 |
 | 4 | Facades test set of 100 images | 106 test images (the official split) | The dataset's actual test split | §3 |
-| 5 | Pix2Pix on the Slurm cluster | Pix2Pix on Colab Pro (A100); cluster kept for the DDPM | Faster to start; the DDPM needs the longer runs | §5 |
+| 5 | Pix2Pix on the Slurm cluster | Pix2Pix on Colab Pro (A100 for v1 and Facades, L4 for v2); cluster kept for the DDPM | Faster to start; the DDPM needs the longer runs | §5, §9 |
 | 6 | Pix2Pix default 200-epoch schedule (implicit) | 25 epochs (15 + 10 decay), batch 1 | Compute budget; L1 had converged on v1 | §3, §5 |
 | 7 | Metrics: DSR, PSNR, SSIM, latency | Same, plus per-severity / per-blur-type breakdowns and **classical baselines** (Otsu, Wiener true-kernel, Wiener blind) | Reviewers will ask what a non-learned method achieves; per-level results show where methods differ | §4, §7 |
 
 ## Open items
 
-- [ ] **Pix2Pix on v2.** Colab, `DATASET = "v2"`, ~1.2 A100-hours. Fills the Pix2Pix row of the v2 table.
+- [x] **Pix2Pix on v2:** 58.1% DSR (§9).
+- [ ] Optional: Pix2Pix best-of-N (dropout sampling + decoder check), for a fair comparison with DDPM sampling.
 - [ ] **Conditional DDPM on v2** (Divyansh, Sai). Palette-style conditioning on the blurred image, DDIM sampling at 10/25/50 steps, then latency vs. DSR.
 - [ ] **Midway executive summary**, due Fri Nov 20, 11:59pm:
   - v1 finding
@@ -250,6 +278,6 @@ The v2 fingerprint matched on two x86-64 machines: the Linux container and Colab
   - v2 design and baselines
   - skeleton tables for the DDPM
   - AI-use section (from [`ai_use.md`](ai_use.md))
-  - compute section: 1.66 A100-hours so far
+  - compute section: 1.66 A100-hours + 1.93 L4-hours so far
 - [ ] Optional real-world test set: photograph 50–100 printed QR codes. DSR needs only the payload, not a pixel-aligned target.
 - [ ] Future work: perspective/rotation, which needs rectification or alignment-free losses.

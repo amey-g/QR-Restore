@@ -269,7 +269,13 @@ print(f"\\nEverything is in {RUN}")"""))
 
 cells.append(md("""## 8. Save to Drive and download the results
 
-Colab uploads Drive writes in the background. If the runtime ends before the upload queue drains, files can go missing from Drive. This cell forces the upload, then zips everything except checkpoints and test images (a few MB) and downloads it."""))
+Colab uploads Drive writes in the background. If the runtime ends before the upload queue drains, files can go missing from Drive. This cell:
+1. zips everything except checkpoints and test images (a few MB)
+2. puts a copy of the zip on Drive
+3. **forces the Drive upload** (can take a few minutes)
+4. downloads the zip last, so a stuck browser download can't block the Drive save
+
+If the download doesn't start, get the zip from Drive (`QR-Restore-runs/qr_results_export.zip`) or from Colab's file browser (`/content`)."""))
 cells.append(code("""exp = WORK / "qr_results_export"
 shutil.rmtree(exp, ignore_errors=True)
 n = 0
@@ -277,12 +283,15 @@ for p in RUN.rglob("*"):
     if p.is_file() and p.suffix != ".pth" and "/web/" not in str(p) and "/results/" not in str(p) and p.suffix != ".zip":
         out = exp / p.relative_to(RUN); out.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(p, out); n += 1
 zip_path = shutil.make_archive(str(WORK / "qr_results_export"), "zip", exp)
-print(f"{n} files, {os.path.getsize(zip_path) / 1e6:.1f} MB")
+shutil.copy2(zip_path, RUN / "qr_results_export.zip")
+print(f"{n} files, {os.path.getsize(zip_path) / 1e6:.1f} MB -> {zip_path} and {RUN / 'qr_results_export.zip'}")
 if IN_COLAB:
+    print("Flushing Drive (uploads any pending checkpoints/results; may take a few minutes)...", flush=True)
+    drive.flush_and_unmount()
+    print("Drive flushed. Everything is saved in MyDrive/QR-Restore-runs.", flush=True)
     from google.colab import files
-    files.download(zip_path)
-    drive.flush_and_unmount()   # make sure checkpoints and results actually reach Drive
-    print("Drive flushed. Wait for the download, then you can close the tab.")"""))
+    files.download(zip_path)    # last: a stuck browser download no longer blocks the Drive save
+    print("Download started. If it doesn't appear, use the copy on Drive.")"""))
 
 nb = nbf.v4.new_notebook(cells=cells, metadata={
     "accelerator": "GPU", "colab": {"provenance": [], "gpuType": "A100"},

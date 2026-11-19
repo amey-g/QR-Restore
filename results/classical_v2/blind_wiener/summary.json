@@ -1,0 +1,95 @@
+{
+  "method": "Wiener, blind (sigma search + decoder check)",
+  "level_column": "severity",
+  "level_label": "s",
+  "overall": {
+    "n": 1000,
+    "DSR": 42.3,
+    "DSR_bin": 26.1,
+    "PSNR": 10.066,
+    "SSIM": 0.3983
+  },
+  "by_level": {
+    "1": {
+      "n": 201,
+      "DSR": 79.6,
+      "DSR_bin": 70.65,
+      "PSNR": 11.943,
+      "SSIM": 0.584
+    },
+    "2": {
+      "n": 180,
+      "DSR": 67.78,
+      "DSR_bin": 26.67,
+      "PSNR": 10.539,
+      "SSIM": 0.4663
+    },
+    "3": {
+      "n": 199,
+      "DSR": 46.73,
+      "DSR_bin": 21.61,
+      "PSNR": 9.857,
+      "SSIM": 0.383
+    },
+    "4": {
+      "n": 190,
+      "DSR": 17.89,
+      "DSR_bin": 8.42,
+      "PSNR": 9.274,
+      "SSIM": 0.3095
+    },
+    "5": {
+      "n": 230,
+      "DSR": 6.09,
+      "DSR_bin": 5.22,
+      "PSNR": 8.889,
+      "SSIM": 0.2695
+    }
+  },
+  "by_version": {
+    "1": {
+      "n": 145,
+      "DSR": 57.93,
+      "DSR_bin": 42.07,
+      "PSNR": 10.838,
+      "SSIM": 0.4728
+    },
+    "2": {
+      "n": 385,
+      "DSR": 43.38,
+      "DSR_bin": 28.05,
+      "PSNR": 10.084,
+      "SSIM": 0.3942
+    },
+    "3": {
+      "n": 470,
+      "DSR": 36.6,
+      "DSR_bin": 19.57,
+      "PSNR": 9.813,
+      "SSIM": 0.3788
+    }
+  },
+  "by_kernel_type": {
+    "disk": {
+      "n": 336,
+      "DSR": 44.94,
+      "DSR_bin": 33.33,
+      "PSNR": 10.166,
+      "SSIM": 0.3931
+    },
+    "gauss": {
+      "n": 350,
+      "DSR": 70.0,
+      "DSR_bin": 36.0,
+      "PSNR": 10.635,
+      "SSIM": 0.4584
+    },
+    "motion": {
+      "n": 314,
+      "DSR": 8.6,
+      "DSR_bin": 7.32,
+      "PSNR": 9.324,
+      "SSIM": 0.3369
+    }
+  }
+}

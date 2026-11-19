@@ -23,7 +23,7 @@ The primary metric is **Decoding Success Rate (DSR)**: the share of restored tes
 
 ## Where we are
 
-*Updated Nov 19, 2026.*
+*Updated Nov 19, 2026 (after the Pix2Pix v2 run).*
 
 | Item | Owner | Status |
 |---|---|---|
@@ -32,7 +32,7 @@ The primary metric is **Decoding Success Rate (DSR)**: the share of restored tes
 | Pix2Pix baseline on v1 | Amey | ✅ 100% DSR at every blur level |
 | Classical baselines (no restoration, Otsu, Wiener true-kernel / blind) | Amey | ✅ on v1 and v2 |
 | **Dataset v2 (camera capture)**: design, generator, verification | Team design, Amey implementation | ✅ **current benchmark** |
-| Pix2Pix baseline on v2 (Colab, `DATASET = "v2"`) | Amey | ⏳ next, ~1.2 h on an A100 |
+| Pix2Pix baseline on v2 | Amey | ✅ **58.1% DSR**, the best method so far; weak on motion blur ([analysis](results/pix2pix_v2/analysis.md)) |
 | Slurm/GPU environment + conditional DDPM (train on v2) | Divyansh | ⬜ |
 | DDPM training, DDIM step ablation, latency vs. DSR | Divyansh, Sai | ⬜ |
 | **Midway executive summary: due Fri Nov 20, 11:59pm** | All | ⬜ |
@@ -72,8 +72,14 @@ Classical baselines on the test set (1,000 images):
 | Otsu threshold | 12.2 | 53.2 | 8.3 | 0.0 | 0.0 | 0.0 |
 | Wiener, true kernel (oracle) | 51.9 | 100 | 85.0 | 56.8 | 18.9 | 7.0 |
 | Wiener, blind (σ search + decoder check) | 42.3 | 79.6 | 67.8 | 46.7 | 17.9 | 6.1 |
-| Pix2Pix | ⏳ | | | | | |
+| **Pix2Pix** (L4, 1.87 GPU-h, 2.7 ms/img) | **58.1** | 89.5 | 82.8 | **69.3** | **36.8** | **19.1** |
 | Conditional DDPM (DDIM 10/25/50) | ⬜ | | | | | |
+
+Pix2Pix beats every classical method overall, by 2–3× at s = 4–5, without knowing the blur kernel. It never breaks an image that already decodes.
+
+Oracle Wiener still wins at s = 1 and on **motion blur** (38.9% vs. 25.8%). When Pix2Pix fails, it outputs a crisp but *wrong* QR code (median PSNR 14 dB vs. 68 dB when it succeeds). Motion blur and s ≥ 4 are where the DDPM comparison will be decided. Full analysis: [`results/pix2pix_v2/analysis.md`](results/pix2pix_v2/analysis.md).
+
+![DSR by severity and blur type](results/pix2pix_v2/dsr_by_severity_and_blur_type_v2.png)
 
 ![v2 samples](docs/figures/qr_restore_v2_samples.png)
 
@@ -99,7 +105,8 @@ QR-Restore/
 ├── results/
 │   ├── dataset/  dataset_v2/       # decode report + generator config of each dataset
 │   ├── classical/  classical_v2/   # classical baselines on each test split
-│   └── pix2pix_v1/                 # Colab run #1: tables, loss curves, samples, compute, executed notebook
+│   ├── pix2pix_v1/                 # Colab run #1: Facades + Pix2Pix on v1 (tables, figures, executed notebook)
+│   └── pix2pix_v2/                 # Colab run #2: Pix2Pix on v2, with per-image scores and analysis.md
 └── data/                      # NOT in git (~0.8–1 GB per dataset): regenerate with the scripts
 ```
 

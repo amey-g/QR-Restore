@@ -1,0 +1,95 @@
+{
+  "method": "No restoration (blurred input)",
+  "level_column": "severity",
+  "level_label": "s",
+  "overall": {
+    "n": 1000,
+    "DSR": 24.0,
+    "DSR_bin": 12.2,
+    "PSNR": 9.944,
+    "SSIM": 0.495
+  },
+  "by_level": {
+    "1": {
+      "n": 201,
+      "DSR": 73.63,
+      "DSR_bin": 53.23,
+      "PSNR": 11.808,
+      "SSIM": 0.6059
+    },
+    "2": {
+      "n": 180,
+      "DSR": 40.0,
+      "DSR_bin": 8.33,
+      "PSNR": 10.348,
+      "SSIM": 0.5289
+    },
+    "3": {
+      "n": 199,
+      "DSR": 9.55,
+      "DSR_bin": 0.0,
+      "PSNR": 9.53,
+      "SSIM": 0.4746
+    },
+    "4": {
+      "n": 190,
+      "DSR": 0.53,
+      "DSR_bin": 0.0,
+      "PSNR": 9.186,
+      "SSIM": 0.4485
+    },
+    "5": {
+      "n": 230,
+      "DSR": 0.0,
+      "DSR_bin": 0.0,
+      "PSNR": 8.983,
+      "SSIM": 0.4278
+    }
+  },
+  "by_version": {
+    "1": {
+      "n": 145,
+      "DSR": 36.55,
+      "DSR_bin": 24.83,
+      "PSNR": 10.623,
+      "SSIM": 0.5385
+    },
+    "2": {
+      "n": 385,
+      "DSR": 25.19,
+      "DSR_bin": 13.25,
+      "PSNR": 9.932,
+      "SSIM": 0.4878
+    },
+    "3": {
+      "n": 470,
+      "DSR": 19.15,
+      "DSR_bin": 7.45,
+      "PSNR": 9.744,
+      "SSIM": 0.4876
+    }
+  },
+  "by_kernel_type": {
+    "disk": {
+      "n": 336,
+      "DSR": 25.6,
+      "DSR_bin": 15.77,
+      "PSNR": 9.963,
+      "SSIM": 0.4924
+    },
+    "gauss": {
+      "n": 350,
+      "DSR": 39.71,
+      "DSR_bin": 16.29,
+      "PSNR": 10.211,
+      "SSIM": 0.5132
+    },
+    "motion": {
+      "n": 314,
+      "DSR": 4.78,
+      "DSR_bin": 3.82,
+      "PSNR": 9.625,
+      "SSIM": 0.4777
+    }
+  }
+}

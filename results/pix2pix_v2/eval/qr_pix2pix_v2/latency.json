@@ -1,0 +1,7 @@
+{
+  "device": "NVIDIA L4",
+  "ms_per_image_mean": 2.726,
+  "ms_per_image_median": 2.718,
+  "n": 200,
+  "params_M": 54.41
+}
