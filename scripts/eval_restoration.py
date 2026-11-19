@@ -5,7 +5,7 @@ Evaluation for QR-Restore experiments.
 Subcommands
   qr         score restored test images: DSR (primary), PSNR, SSIM, per blur level k and QR version
   classical  non-learned baselines on the same split: no restoration, Otsu threshold,
-             Wiener deconvolution (oracle sigma) + Otsu  -- rows for the results table
+             Wiener with the true blur kernel, blind Wiener (Gaussian sigma search + decoder check)
   facades    L1 / PSNR / SSIM of pix2pix outputs vs ground truth (CMP Facades replication)
   latency    ms/image of a pix2pix generator forward pass (batch 1, CUDA-synchronised)
 
@@ -61,27 +61,40 @@ def score(pred_u8: np.ndarray, clean_u8: np.ndarray, payload: str) -> dict:
     }
 
 
+def level_column(df: pd.DataFrame) -> tuple:
+    """(column, short label) of the difficulty level: v1 = Gaussian kernel size k, v2 = severity s."""
+    return ("severity", "s") if "severity" in df else ("kernel_size", "k")
+
+
 def summarize(df: pd.DataFrame, method: str) -> dict:
     def agg(g):
         return {"n": int(len(g)), "DSR": round(100 * g.dsr.mean(), 2), "DSR_bin": round(100 * g.dsr_bin.mean(), 2),
                 "PSNR": round(float(np.mean(np.minimum(g.psnr, 100))), 3), "SSIM": round(float(g.ssim.mean()), 4)}
-    return {
+    col, label = level_column(df)
+    s = {
         "method": method,
+        "level_column": col,
+        "level_label": label,
         "overall": agg(df),
-        "by_kernel": {int(k): agg(g) for k, g in df.groupby("kernel_size")},
+        "by_level": {int(k): agg(g) for k, g in df.groupby(col)},
         "by_version": {int(v): agg(g) for v, g in df.groupby("qr_version")},
     }
+    if col == "kernel_size":
+        s["by_kernel"] = s["by_level"]  # name used by the v1 results
+    if "kernel_type" in df:
+        s["by_kernel_type"] = {str(k): agg(g) for k, g in df.groupby("kernel_type")}
+    return s
 
 
 def markdown_row(s: dict) -> str:
-    ks = sorted(s["by_kernel"])
-    per_k = " | ".join(f"{s['by_kernel'][k]['DSR']:.1f}" for k in ks)
+    ks = sorted(s["by_level"])
+    per_k = " | ".join(f"{s['by_level'][k]['DSR']:.1f}" for k in ks)
     o = s["overall"]
     return f"| {s['method']} | {o['PSNR']:.2f} | {o['SSIM']:.4f} | {o['DSR']:.1f} | {o['DSR_bin']:.1f} | {per_k} |"
 
 
-def markdown_header(ks) -> str:
-    cols = " | ".join(f"DSR k={k}" for k in ks)
+def markdown_header(ks, label="k") -> str:
+    cols = " | ".join(f"DSR {label}={k}" for k in ks)
     return (f"| Method | PSNR | SSIM | DSR % | DSR_bin % | {cols} |\n"
             f"|---|---|---|---|---|{'---|' * len(ks)}")
 
@@ -131,7 +144,7 @@ def cmd_qr(a):
     df = pd.DataFrame(rows)
     s = summarize(df, a.method)
     write_outputs(df, s, a.out)
-    print(markdown_header(sorted(s["by_kernel"])))
+    print(markdown_header(sorted(s["by_level"]), s["level_label"]))
     print(markdown_row(s))
 
 
@@ -141,11 +154,42 @@ def gaussian_psf(sigma: float, size: int) -> np.ndarray:
     return (g @ g.T).astype(np.float64)
 
 
-def wiener_restore(blur_u8, sigma, kernel_px, balance):
+def wiener_psf(blur_u8, psf, balance):
     from skimage.restoration import wiener
     x = blur_u8.astype(np.float64) / 255.0
-    y = wiener(x, gaussian_psf(sigma, kernel_px), balance=balance, clip=False)
+    y = wiener(x, psf.astype(np.float64), balance=balance, clip=False)
     return np.round(np.clip(y, 0, 1) * 255).astype(np.uint8)
+
+
+def wiener_restore(blur_u8, sigma, kernel_px, balance):
+    return wiener_psf(blur_u8, gaussian_psf(sigma, kernel_px), balance)
+
+
+def true_psf(r: dict) -> np.ndarray:
+    """The exact blur kernel used to make this sample (rebuilt from metadata)."""
+    if r.get("degradation") == "v2":
+        import sys
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from make_qr_dataset import make_kernel
+        return make_kernel(r["kernel_type"], float(r["blur_param"]), float(r["motion_angle"]))
+    return gaussian_psf(r["blur_sigma"], r["kernel_px"])
+
+
+BLIND_SIGMAS = (1, 2, 3, 4, 5)
+
+
+def blind_wiener(blur_u8, payload, balance):
+    """No kernel knowledge: try Gaussian PSFs of several widths and keep the first output that decodes
+    (raw or Otsu-binarised). Uses the decoder as a checker, so it is a strong, optimistic baseline."""
+    outs = []
+    for s in BLIND_SIGMAS:
+        w = wiener_restore(blur_u8, s, int(2 * np.ceil(3 * s) + 1), balance)
+        if decodes_to(w, payload):
+            return w
+        if decodes_to(otsu(w), payload):
+            return otsu(w)
+        outs.append(w)
+    return outs[len(outs) // 2]
 
 
 def _classical_one(row):
@@ -157,9 +201,11 @@ def _classical_one(row):
     if _G.get("only_wiener") is None:
         out["no_restoration"] = score(blur, clean, r["payload"])
         out["otsu"] = score(otsu(blur), clean, r["payload"])
+    psf = true_psf(r)
     for b in _G["balances"]:
-        w = wiener_restore(blur, r["blur_sigma"], r["kernel_px"], b)
-        out[f"wiener_b{b}"] = score(w, clean, r["payload"])
+        out[f"wiener_b{b}"] = score(wiener_psf(blur, psf, b), clean, r["payload"])
+    if _G.get("only_wiener") is None:
+        out["blind_wiener"] = score(blind_wiener(blur, r["payload"], _G["balances"][0]), clean, r["payload"])
     return r, out
 
 
@@ -190,15 +236,16 @@ def cmd_classical(a):
         meta = meta.head(a.limit)
     res = _run_classical(meta, a.data, a.split, [best], a.workers)
     names = {"no_restoration": "No restoration (blurred input)", "otsu": "Otsu threshold",
-             f"wiener_b{best}": f"Wiener (oracle sigma, balance={best})"}
+             f"wiener_b{best}": f"Wiener, true kernel (balance={best})",
+             "blind_wiener": "Wiener, blind (sigma search + decoder check)"}
     summaries = []
     for key, label in names.items():
         s = summarize(res[key], label)
         summaries.append(s)
-        write_outputs(res[key], s, os.path.join(a.out, key.split("_b")[0]))
+        write_outputs(res[key], s, os.path.join(a.out, key if key == "blind_wiener" else key.split("_b")[0]))
     with open(os.path.join(a.out, "summary_all.json"), "w") as f:
         json.dump({"wiener_balance_tuned_on_val": best, "rows": summaries}, f, indent=2)
-    print(markdown_header(sorted(summaries[0]["by_kernel"])))
+    print(markdown_header(sorted(summaries[0]["by_level"]), summaries[0]["level_label"]))
     for s in summaries:
         print(markdown_row(s))
 

@@ -8,7 +8,7 @@ Checks
   3. aligned images (if present) are exactly [blurred | clean]
   4. pyzbar decodes 100% of clean images to the exact payload   (harness sanity check)
   5. Decoding Success Rate of the *unrestored* blurred inputs     (no-restoration lower bound)
-     overall, per split, per kernel size and per QR version
+     overall, per split, per blur level (v1: kernel size k, v2: severity + blur type) and per QR version
 
 Writes decode_report.json and adds clean_decodes / blurred_decodes columns to
 metadata_with_decodes.csv. Requires libzbar (macOS: `brew install zbar`).
@@ -82,12 +82,17 @@ def main():
         "clean_DSR": float(df.clean_decodes.mean()),
         "blurred_DSR": float(df.blurred_decodes.mean()),
         "blurred_DSR_by_split": df.groupby("split").blurred_decodes.mean().round(4).to_dict(),
-        "blurred_DSR_by_kernel": df.groupby("kernel_size").blurred_decodes.mean().round(4).to_dict(),
-        "blurred_DSR_by_version": df.groupby("qr_version").blurred_decodes.mean().round(4).to_dict(),
-        "count_by_kernel": df.kernel_size.value_counts().sort_index().to_dict(),
-        "count_by_version": df.qr_version.value_counts().sort_index().to_dict(),
-        "module_px_by_version": df.groupby("qr_version").module_px.first().to_dict(),
     }
+    # v1 is stratified by Gaussian kernel size k, v2 by severity level (and blur type)
+    for col, key in (("kernel_size", "kernel"), ("severity", "severity"), ("kernel_type", "kernel_type")):
+        if col in df:
+            rep[f"blurred_DSR_by_{key}"] = df.groupby(col).blurred_decodes.mean().round(4).to_dict()
+    rep["blurred_DSR_by_version"] = df.groupby("qr_version").blurred_decodes.mean().round(4).to_dict()
+    for col, key in (("kernel_size", "kernel"), ("severity", "severity"), ("kernel_type", "kernel_type")):
+        if col in df:
+            rep[f"count_by_{key}"] = df[col].value_counts().sort_index().to_dict()
+    rep["count_by_version"] = df.qr_version.value_counts().sort_index().to_dict()
+    rep["module_px_by_version"] = df.groupby("qr_version").module_px.first().to_dict()
     rep = json.loads(json.dumps(rep, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
     with open(os.path.join(a.root, "decode_report.json"), "w") as f:
         json.dump(rep, f, indent=2)

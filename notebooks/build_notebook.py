@@ -11,31 +11,35 @@ md = nbf.v4.new_markdown_cell
 code = nbf.v4.new_code_cell
 cells = []
 
-cells.append(md("""# QR-Restore: Pix2Pix on Colab (Facades replication + QR-Restore-10K baseline)
+cells.append(md("""# QR-Restore: Pix2Pix on Colab
 
-**Before running:** `Runtime → Change runtime type → A100 GPU` (L4 also works, ~2× slower; T4 ~3× slower). Then `Runtime → Run all` and approve the Google Drive prompt.
+**Before running:** `Runtime → Change runtime type → A100 GPU` (L4 also works, ~2× slower). Then `Runtime → Run all` and approve the Google Drive prompt. **Keep the tab open** until the last cell finishes. That cell downloads a results zip and makes sure Drive has finished saving.
+
+`DATASET` in the config cell picks the data:
+- **`"v2"` (default): camera-capture degradations.** Random disk, motion or Gaussian blur, low-res capture, shading, shot noise and JPEG, at 5 severity levels.
+- `"v1"`: the original Gaussian blur. Pix2Pix already scores 100% on it (results in `results/pix2pix_v1`).
 
 What it does, in order:
-1. Installs dependencies, clones `pytorch-CycleGAN-and-pix2pix` (pinned commit), writes our scripts (identical to `scripts/` in the repo).
-2. Regenerates **QR-Restore-10K** locally (~1 min) and checks it is bit-identical to everyone else's copy.
-3. **Facades replication:** trains pix2pix on CMP Facades with the default recipe (200 epochs) and scores it against the authors' released `facades_label2photo` model on the same 106 test images (L1 / PSNR / SSIM).
-4. **QR pilot:** 1 epoch on 800 images to measure speed and print an ETA for the full run.
-5. **QR Pix2Pix:** full training, test-set inference, DSR / PSNR / SSIM per blur level, generator latency.
-6. Classical baselines (no restoration / Otsu / Wiener) on the same test split, and a combined results table + figures.
+1. Installs dependencies, clones `pytorch-CycleGAN-and-pix2pix` (pinned commit) and writes our scripts (identical to `scripts/` in the repo).
+2. Regenerates the dataset locally (~1 min) and checks its fingerprint against the team's copy.
+3. *(optional, off)* Facades replication. Already done; see `results/pix2pix_v1`.
+4. *(optional, off)* Short timing pilot.
+5. **QR Pix2Pix:** full training, test-set inference, DSR / PSNR / SSIM per difficulty level, generator latency.
+6. Classical baselines (no restoration / Otsu / Wiener with the true kernel / blind Wiener) on the same test split, then a combined results table and figures.
 
-Everything that matters (checkpoints, results, logs, `compute_log.json` for the report's compute section) is written to `MyDrive/QR-Restore-runs/`. **If Colab disconnects, just Run all again** — finished stages are skipped and training resumes from the last saved epoch.
+Everything goes to `MyDrive/QR-Restore-runs/`, including checkpoints, results and `compute_log.json` for the report's compute section. **If Colab disconnects, just Run all again.** Finished stages are skipped and training resumes from the last saved epoch.
 
-Rough A100 times (estimates — the pilot cell prints the real ETA): Facades ≈ 45–90 min, QR (25 epochs, batch 1) ≈ 1.5–2.5 h, evaluation ≈ 5 min."""))
+A100 time for v2: ≈ 1.1 h training (25 epochs × 8k images at ~2.5 min/epoch) + ≈ 10 min evaluation."""))
 
 cells.append(code("""# ======================= CONFIG =======================
 RUN_ROOT        = "/content/drive/MyDrive/QR-Restore-runs"  # on Drive so nothing is lost on disconnect
-RUN_FACADES     = True        # CMP Facades replication
+DATASET         = "v2"        # "v2" = camera-capture degradations (current) | "v1" = Gaussian blur (solved)
+RUN_FACADES     = False       # CMP Facades replication -- already done (results/pix2pix_v1); True to redo
 FACADES_EPOCHS  = (100, 100)  # (constant-LR, linear-decay) -- repo/paper default = 200 epochs total
-RUN_PILOT       = True        # short timing run before the full QR training
+RUN_PILOT       = False       # short timing run before the full QR training (A100: ~2.5 min/epoch)
 QR_EPOCHS       = (15, 10)    # (constant-LR, linear-decay) epochs on 8,000 training pairs
 QR_BATCH        = 1           # pix2pix default; if you raise it, say so in the report
-QR_NAME         = "qr_pix2pix"
-DATA_ARGS       = ""          # extra flags for make_qr_dataset.py; "" = dataset v1 exactly as in the repo
+QR_NAME         = f"qr_pix2pix_{DATASET}" if DATASET != "v1" else "qr_pix2pix"
 NUM_TEST        = 1000        # QR test images to evaluate (all of them)
 SMOKE           = False       # tiny end-to-end check on CPU (used to test this notebook)
 # ======================================================"""))
@@ -50,7 +54,9 @@ if IN_COLAB:
 WORK = Path("/content")
 P2P  = WORK / "pytorch-CycleGAN-and-pix2pix"
 QR   = WORK / "QR-Restore"
-DATA = WORK / "data" / "QR-Restore-10K"
+DATA = WORK / "data" / ("QR-Restore-10K" if DATASET == "v1" else f"QR-Restore-10K-{{DATASET}}")
+DATA_ARGS = "" if DATASET == "v1" else f"--degradation {{DATASET}}"
+CLASSICAL = f"classical_{{DATASET}}" if DATASET != "v1" else "classical"
 RUN  = Path(RUN_ROOT); CKPT = RUN / "checkpoints"; RES = RUN / "results"; EVAL = RUN / "eval"
 for d in (QR / "scripts", CKPT, RES, EVAL):
     d.mkdir(parents=True, exist_ok=True)
@@ -109,19 +115,26 @@ for script in ["make_qr_dataset.py", "verify_dataset.py", "eval_restoration.py"]
     src = (REPO / "scripts" / script).read_text()
     cells.append(code(f"%%writefile /content/QR-Restore/scripts/{script}\n" + src))
 
-cells.append(md("## 1. Regenerate QR-Restore-10K and verify it"))
+cells.append(md("## 1. Regenerate the dataset and verify it"))
 cells.append(code("""if not (DATA / "metadata.csv").exists():
-    run(f"python {QR}/scripts/make_qr_dataset.py --out {DATA} {DATA_ARGS}", "generate QR-Restore-10K")
-h = subprocess.run(f"cd {DATA}/train/clean && ls | sort | xargs sha256sum | sha256sum | cut -c1-16",
+    run(f"python {QR}/scripts/make_qr_dataset.py --out {DATA} {DATA_ARGS}", f"generate dataset {DATASET}")
+# fingerprint of the degraded training inputs (reference values computed on x86-64 / OpenCV 5.0)
+REF = {"v1": "03a7b3d2b48188f4", "v2": "297b66cf0ba90150"}
+h = subprocess.run(f"cd {DATA}/train/blurred && ls | sort | xargs sha256sum | sha256sum | cut -c1-16",
                    shell=True, capture_output=True, text=True).stdout.strip()
-print("train/clean fingerprint:", h)
-if not DATA_ARGS:
-    assert h == "fadbac1312ba5aa5", "dataset differs from the team's copy -- check numpy/opencv versions"
-    print("OK: identical to the team's QR-Restore-10K")
+print("train/blurred fingerprint:", h)
+if h == REF.get(DATASET):
+    print(f"OK: bit-identical to the team's reference copy of dataset {DATASET}")
+elif DATASET == "v1":
+    raise RuntimeError("v1 differs from the team's copy -- check numpy/opencv versions")
+else:
+    print("NOTE: not bit-identical to the reference. v2 uses resizing + JPEG, which differ by <=2 grey levels "
+          "across CPU types / OpenCV builds (e.g. Apple-silicon vs x86). Fine for training; record this hash.")
 if not (DATA / "decode_report.json").exists():
-    run(f"python {QR}/scripts/verify_dataset.py --root {DATA}", "verify dataset (pyzbar)")
+    run(f"python {QR}/scripts/verify_dataset.py --root {DATA}", f"verify dataset {DATASET} (pyzbar)")
 print(json.dumps({k: v for k, v in json.load(open(DATA / "decode_report.json")).items()
-                  if k in ("clean_DSR", "blurred_DSR", "blurred_DSR_by_kernel")}, indent=1))"""))
+                  if k in ("clean_DSR", "blurred_DSR") or k.startswith("blurred_DSR_by_")
+                  and k not in ("blurred_DSR_by_split", "blurred_DSR_by_version")}, indent=1))"""))
 
 cells.append(md("""## 2. Facades replication (paper recipe vs. the authors' released model)
 
@@ -178,29 +191,31 @@ run(f"python {QR}/scripts/eval_restoration.py latency --p2p-repo {P2P} --ckpt {C
     f"--n {5 if SMOKE else 200} --out {EVAL / QR_NAME / 'latency.json'}", "latency")"""))
 
 cells.append(md("## 6. Classical baselines (CPU, ~1 min)"))
-cells.append(code("""if not (EVAL / "classical" / "summary_all.json").exists():
+cells.append(code("""if not (EVAL / CLASSICAL / "summary_all.json").exists():
     lim = f"--limit {NUM_TEST}" if SMOKE else ""
-    run(f"python {QR}/scripts/eval_restoration.py classical --data {DATA} --out {EVAL / 'classical'} {lim}",
-        "classical baselines")"""))
+    run(f"python {QR}/scripts/eval_restoration.py classical --data {DATA} --out {EVAL / CLASSICAL} {lim}",
+        f"classical baselines {DATASET}")"""))
 
 cells.append(md("## 7. Summary: tables, loss curves, sample outputs"))
 cells.append(code("""import pandas as pd, numpy as np, cv2, matplotlib.pyplot as plt
 SUM = RUN / "summary"; SUM.mkdir(exist_ok=True)
 
 # --- main results table (markdown, paste into the report) ---
-rows = json.load(open(EVAL / "classical" / "summary_all.json"))["rows"] + [json.load(open(EVAL / QR_NAME / "summary.json"))]
+rows = json.load(open(EVAL / CLASSICAL / "summary_all.json"))["rows"] + [json.load(open(EVAL / QR_NAME / "summary.json"))]
 lat = json.load(open(EVAL / QR_NAME / "latency.json"))
-ks = sorted(int(k) for k in rows[0]["by_kernel"])
-lines = ["| Method | PSNR | SSIM | DSR % | " + " | ".join(f"k={k}" for k in ks) + " | ms/img |",
+LV, LAB = rows[-1]["level_column"], rows[-1]["level_label"]   # kernel_size/"k" (v1) or severity/"s" (v2)
+by = lambda r: r.get("by_level", r.get("by_kernel"))
+ks = sorted(int(k) for k in by(rows[0]))
+lines = [f"| Method ({DATASET}) | PSNR | SSIM | DSR % | " + " | ".join(f"{LAB}={k}" for k in ks) + " | ms/img |",
          "|---" * (5 + len(ks)) + "|"]
 for r in rows:
     o = r["overall"]; ms = f"{lat['ms_per_image_mean']:.1f}" if r["method"] == "Pix2Pix" else "-"
     lines.append(f"| {r['method']} | {o['PSNR']:.2f} | {o['SSIM']:.3f} | {o['DSR']:.1f} | "
-                 + " | ".join(f"{r['by_kernel'][str(k)]['DSR']:.1f}" for k in ks) + f" | {ms} |")
-table = "\\n".join(lines); print(table); (SUM / "qr_results_table.md").write_text(table + "\\n")
+                 + " | ".join(f"{by(r)[str(k)]['DSR']:.1f}" for k in ks) + f" | {ms} |")
+table = "\\n".join(lines); print(table); (SUM / f"qr_results_table_{DATASET}.md").write_text(table + "\\n")
 
 # --- facades replication table ---
-if RUN_FACADES:
+if (EVAL / "facades_pix2pix" / "summary.json").exists():
     fr = [("Released model (Isola et al.)", "facades_label2photo_pretrained"), ("Our retrain", "facades_pix2pix")]
     ft = ["| Facades labels→photo (106 test) | L1 ↓ | PSNR ↑ | SSIM ↑ |", "|---|---|---|---|"]
     for label, n in fr:
@@ -220,18 +235,18 @@ def losses(name):
     return pd.DataFrame(recs)
 fig, axes = plt.subplots(1, 2, figsize=(11, 3.5))
 L = losses(QR_NAME); x = np.arange(len(L))
-axes[0].plot(x, L.G_L1, color="#3366cc"); axes[0].set_title("QR Pix2Pix: G L1 loss (λ=100)"); axes[0].set_xlabel("log step")
+axes[0].plot(x, L.G_L1, color="#3366cc"); axes[0].set_title(f"QR Pix2Pix ({DATASET}): G L1 loss (λ=100)"); axes[0].set_xlabel("log step")
 for c, col in [("G_GAN", "#3366cc"), ("D_real", "#dc3912"), ("D_fake", "#ff9900")]:
     axes[1].plot(x, L[c], label=c, color=col, lw=1)
 axes[1].legend(frameon=False); axes[1].set_title("Adversarial losses"); axes[1].set_xlabel("log step")
 for a in axes: a.spines[["top", "right"]].set_visible(False)
-plt.tight_layout(); plt.savefig(SUM / "qr_loss_curves.png", dpi=150); plt.show()
+plt.tight_layout(); plt.savefig(SUM / f"qr_loss_curves_{DATASET}.png", dpi=150); plt.show()
 
 # --- sample outputs: one test image per blur level ---
 per = pd.read_csv(EVAL / QR_NAME / "per_image.csv", dtype={"id": str})
 fig, ax = plt.subplots(3, len(ks), figsize=(2.2 * len(ks), 6.8))
 for j, k in enumerate(ks):
-    sub = per[per.kernel_size == k]
+    sub = per[per[LV] == k]
     if sub.empty: continue
     r = sub.iloc[0]
     ims = [cv2.imread(str(DATA / "test" / "blurred" / f"{r.id}.png"), 0),
@@ -239,11 +254,11 @@ for j, k in enumerate(ks):
            cv2.imread(str(DATA / "test" / "clean" / f"{r.id}.png"), 0)]
     for i, im in enumerate(ims):
         ax[i, j].imshow(im, cmap="gray", vmin=0, vmax=255); ax[i, j].set_xticks([]); ax[i, j].set_yticks([])
-    ax[0, j].set_title(f"k={k}  σ={k/3:.2f}", fontsize=10)
+    ax[0, j].set_title(f"k={k}  σ={k/3:.2f}" if LV == "kernel_size" else f"severity {k} ({r.kernel_type})", fontsize=10)
     ax[1, j].set_xlabel("decodes ✓" if r.dsr else "fails ✗", fontsize=9)
 for i, lab in enumerate(["blurred input", "Pix2Pix", "ground truth"]):
     ax[i, 0].set_ylabel(lab, fontsize=10)
-plt.tight_layout(); plt.savefig(SUM / "qr_pix2pix_samples.png", dpi=150); plt.show()
+plt.tight_layout(); plt.savefig(SUM / f"qr_pix2pix_samples_{DATASET}.png", dpi=150); plt.show()
 
 # --- compute summary for the report (Section 7) ---
 log = pd.DataFrame(json.load(open(COMPUTE_LOG)))

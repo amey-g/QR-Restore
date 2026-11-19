@@ -21,8 +21,9 @@ Both are evaluated on PSNR, SSIM and, as the primary metric, **Decoding Success 
 | Colab notebook: Facades replication + QR Pix2Pix | Amey | ✅ `notebooks/colab_pix2pix.ipynb` |
 | Pix2Pix replication on CMP Facades | Amey | ✅ **matches the released model** ([results](#first-results-nov-19-a100-166-gpu-hours)) |
 | Pix2Pix baseline on QR-Restore-10K (v1) | Amey | ✅ **100% DSR at every blur level**: v1 is too easy |
-| **Design dataset v2: harder degradation that Wiener and Pix2Pix don't solve** | All | ⬜ **decide now**, before the DDPM work starts |
-| Slurm/GPU environment + DDPM setup | Divyansh | ⬜ |
+| **Dataset v2 (camera capture): design, generator, verification, classical baselines** | All (design) / Amey | ✅ [details](#dataset-v2-current-qr-restore-10k-v2) |
+| Pix2Pix baseline on v2 (Colab, `DATASET = "v2"`) | Amey | ⏳ next: ~1.2 h on an A100 |
+| Slurm/GPU environment + DDPM setup (**train on v2**) | Divyansh | ⬜ |
 | **Midway executive summary (due Fri Nov 20, 11:59pm)** | All | ⬜ |
 | DDPM training, DDIM step ablation, latency logging | Divyansh, Sai | ⬜ |
 | Poster (session Fri Dec 4) / final summary + code (Dec 10) | All | ⬜ |
@@ -34,7 +35,7 @@ Both are evaluated on PSNR, SSIM and, as the primary metric, **Decoding Success 
 ```
 QR-Restore/
 ├── scripts/
-│   ├── make_qr_dataset.py     # builds QR-Restore-10K (deterministic, seed 10423)
+│   ├── make_qr_dataset.py     # builds QR-Restore-10K v1 / v2 (deterministic, seed 10423)
 │   ├── verify_dataset.py      # sanity checks + pyzbar decode stats
 │   └── eval_restoration.py    # qr | classical | facades | latency evaluation
 ├── notebooks/
@@ -43,12 +44,12 @@ QR-Restore/
 ├── docs/
 │   ├── proposal.pdf
 │   ├── dataset.md             # dataset card: generation, verification, usage
-│   └── figures/qr_restore_samples.png
+│   └── figures/               # qr_restore_samples.png (v1), qr_restore_v2_samples.png
 ├── results/
-│   ├── dataset/               # decode_report.json + config.json from the generator run
-│   ├── classical/             # classical baseline results on the test split
+│   ├── dataset/ dataset_v2/   # decode_report.json + config.json from each generator run
+│   ├── classical/ classical_v2/  # classical baseline results on each test split
 │   └── pix2pix_v1/            # first Colab run: tables, figures, compute, executed notebook
-└── data/                      # NOT tracked in git (~950 MB); regenerate locally (below)
+└── data/                      # NOT tracked in git (~950 MB each); regenerate locally (below)
 ```
 
 ## Quickstart
@@ -57,20 +58,64 @@ QR-Restore/
 git clone <this repo> && cd QR-Restore
 pip install -r requirements.txt          # pyzbar also needs the zbar C library:
                                          #   macOS: brew install zbar   Ubuntu: apt install libzbar0
-python scripts/make_qr_dataset.py --out data/QR-Restore-10K      # ~30-60 s on 4 cores
-python scripts/verify_dataset.py  --root data/QR-Restore-10K     # should print ALL CHECKS PASSED
+# v2 (current):
+python scripts/make_qr_dataset.py --out data/QR-Restore-10K-v2 --degradation v2   # ~45 s on 4 cores
+python scripts/verify_dataset.py  --root data/QR-Restore-10K-v2                    # ALL CHECKS PASSED
+# v1 (original, solved):
+python scripts/make_qr_dataset.py --out data/QR-Restore-10K
 ```
 
-The data is **not in git**. It is deterministic, so everyone regenerates the identical dataset rather than passing it around. A Mac (arm64) and a Linux x86 box produced bit-identical files. The course also says not to upload data with the code. To check that your copy matches, run this from inside `data/QR-Restore-10K`. It should print `fadbac1312ba5aa5`:
+The data is **not in git**. It is deterministic, so everyone regenerates it rather than passing it around; the course also says not to upload data with the code. To check that your copy matches, run this inside the dataset folder:
 
 ```bash
-cd train/clean && ls | sort | xargs sha256sum | sha256sum | cut -c1-16
+cd train/blurred && ls | sort | xargs sha256sum | sha256sum | cut -c1-16
 # macOS without coreutils: replace both `sha256sum` with `shasum -a 256`
 ```
 
+| Dataset | Expected `train/blurred` fingerprint | Reproducibility |
+|---|---|---|
+| v1 | `03a7b3d2b48188f4` | bit-identical everywhere we tested (Linux x86, Colab, Apple-silicon Mac) |
+| v2 | `297b66cf0ba90150` | bit-identical on x86 (Linux container, Colab). An Apple-silicon Mac gives `038afbd4df42e0e0`: identical parameters, but OpenCV's resize and blur round differently on ARM, so ~15–20% of pixels differ by 1–2 grey levels (out of 255). That's negligible next to the noise, but **train and evaluate on x86** (Colab / cluster) so everyone uses the same pixels. |
+
 ---
 
-## Dataset at a glance
+## Dataset v2 (current): QR-Restore-10K-v2
+
+Pix2Pix scored 100% and Wiener 97% on v1 (results below), so the team switched to **v2, which simulates a phone capture**.
+- Same 10,000 payloads, clean targets and 8k/1k/1k split as v1. Targets stay clean, binary and pixel-aligned.
+- Each image draws a **severity s ∈ {1…5}** and goes through:
+  1. **Lighting:** lower contrast and a linear shading gradient.
+  2. **Blur of a random, unknown type:** lens-defocus disk (radius ≈ 3.5–9.3 px), camera-shake motion at a random angle (length ≈ 11–31 px), or Gaussian (σ ≈ 2.0–5.0 px).
+  3. **Low-resolution capture:** downsampled by up to ~3.3×, then resized back to 256.
+  4. **Sensor noise:** read noise plus signal-dependent shot noise, std up to ~0.07.
+  5. **JPEG:** quality from ~63 down to 20.
+- Every parameter is in `metadata.csv`. `make_kernel()` rebuilds the exact blur kernel, which is what "Wiener, true kernel" uses.
+- No geometric warps, because Pix2Pix and Palette both assume pixel alignment. Listed as future work.
+
+![v2 samples](docs/figures/qr_restore_v2_samples.png)
+
+**Classical baselines on the v2 test split** (1,000 images; the Wiener balance was tuned on val):
+
+| Method | PSNR | SSIM | DSR % | s=1 | s=2 | s=3 | s=4 | s=5 |
+|---|---|---|---|---|---|---|---|---|
+| No restoration | 9.94 | 0.495 | 24.0 | 73.6 | 40.0 | 9.6 | 0.5 | 0.0 |
+| Otsu threshold | 7.59 | 0.552 | 12.2 | 53.2 | 8.3 | 0.0 | 0.0 | 0.0 |
+| Wiener, true kernel | 11.15 | 0.375 | 51.9 | 100 | 85.0 | 56.8 | 18.9 | 7.0 |
+| Wiener, blind (σ search + decoder check) | 10.07 | 0.398 | 42.3 | 79.6 | 67.8 | 46.7 | 17.9 | 6.1 |
+
+**By blur type (DSR %):**
+
+| Method | Defocus | Gaussian | Motion |
+|---|---|---|---|
+| No restoration | 25.6 | 39.7 | 4.8 |
+| Wiener, true kernel | 51.2 | 64.3 | 38.9 |
+| Wiener, blind | 44.9 | 70.0 | 8.6 |
+
+Even with the true kernel, classical deconvolution leaves about half the codes unreadable. It fails almost completely at s = 4–5 and on motion blur when the kernel is unknown. Unlike v1, this leaves real room for the learned models.
+
+The v2 calibration (the severity offset) was tuned on a separate 600-image pilot with different payloads, not on these test images.
+
+## Dataset v1 (original, superseded)
 
 10,000 pairs at 256×256 grayscale, split 8k train / 1k val / 1k test. Every payload is unique.
 
@@ -155,7 +200,7 @@ Either way, include the Wiener row in the midway table. A reviewer will ask abou
 
 ## Running Pix2Pix on Colab
 
-1. Open `notebooks/colab_pix2pix.ipynb` in Colab (File → Upload notebook, or the GitHub tab with private repos enabled).
+1. Open `notebooks/colab_pix2pix.ipynb` in Colab (File → Upload notebook, or the GitHub tab with private repos enabled). `DATASET = "v2"` is the default. Facades and the pilot are switched off because they're already done.
 2. Runtime → Change runtime type → **A100** (L4 also works).
 3. Runtime → **Run all**, and approve Google Drive access.
 
@@ -200,3 +245,4 @@ The course requires this in the midway report, poster and final summary, so keep
 | Nov 18 | Dataset generator + verifier (`scripts/`) | Claude (Cowork) | Wrote both scripts. Ran the pilot that showed the proposal's blur level was too mild. Measured decode rates across σ. Set up this repo. | Amey picked the final blur setting (σ = k/3, full kernel) from the measured options. The team will review it. | Clean DSR = 100% on all 10k. All clean images binary. No payload overlap between splits. Aligned images match pixel-for-pixel. Same hashes on two machines. |
 | Nov 18 | Evaluation script, classical baselines, Colab notebook | Claude (Cowork) | Wrote `eval_restoration.py` and the notebook. Read the pix2pix repo to choose the right flags. Ran the classical baselines and flagged that Wiener nearly solves v1. | Amey chose Colab and the run plan. The team decides the v1 vs. v2 question. | Eval checked on known inputs: clean images as predictions give 100% DSR and SSIM 1.0, and blurred images reproduce the verifier's 47.5%. Whole notebook run end-to-end in a CPU test mode (tiny data, 1 epoch, fake Facades) before the GPU run. Resume-from-checkpoint tested. |
 | Nov 19 | Analysis of the first Colab run | Claude (Cowork) | Pulled the tables and figures out of the executed notebook. Checked the training logs. Wrote up the results. Added the Drive flush and export cell. | Amey ran the full Colab pipeline on an A100 and checked that every cell finished. | Pix2Pix's perfect score was checked against the loss logs (L1 → 0, discriminator at chance) and the sample figure. Test payloads are disjoint from training. The eval code was already checked on known inputs. New notebook cell re-tested in CPU mode. |
+| Nov 19 | Dataset v2 (camera capture) | Claude (Cowork) | Proposed the v2 design and calibrated it on a 600-image pilot. Implemented `--degradation v2`. Updated the verifier, the eval (true-kernel and blind Wiener) and the notebook. | The team reviewed and approved the v2 design before implementation. | v1 output checked bit-identical after the change (all hashes and the decode report). v2 verified: clean DSR 100%, binary targets, unique payloads, aligned pairs. Same v2 fingerprint on two x86 machines; the ARM difference was measured (≤2 grey levels) and documented. Notebook re-run end-to-end in CPU test mode. |
