@@ -1,0 +1,49 @@
+{
+  "n": 10000,
+  "split_sizes": {
+    "train": 8000,
+    "val": 1000,
+    "test": 1000
+  },
+  "all_clean_binary_256": true,
+  "payloads_unique": true,
+  "aligned_all_match": true,
+  "clean_DSR": 1.0,
+  "blurred_DSR": 0.4821,
+  "blurred_DSR_by_split": {
+    "test": 0.475,
+    "train": 0.4841,
+    "val": 0.473
+  },
+  "blurred_DSR_by_kernel": {
+    "5": 1.0,
+    "7": 1.0,
+    "9": 0.7425,
+    "11": 0.1695,
+    "13": 0.0141,
+    "15": 0.0
+  },
+  "blurred_DSR_by_version": {
+    "1": 0.6348,
+    "2": 0.5111,
+    "3": 0.403
+  },
+  "count_by_kernel": {
+    "5": 1664,
+    "7": 1628,
+    "9": 1635,
+    "11": 1723,
+    "13": 1635,
+    "15": 1715
+  },
+  "count_by_version": {
+    "1": 1613,
+    "2": 3858,
+    "3": 4529
+  },
+  "module_px_by_version": {
+    "1": 8,
+    "2": 7,
+    "3": 6
+  }
+}

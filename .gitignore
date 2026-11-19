@@ -1,0 +1,23 @@
+# data is regenerated with scripts/make_qr_dataset.py (deterministic) - never commit it
+data/
+datasets/
+
+# training artifacts
+checkpoints/
+runs/
+wandb/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+
+# python / os
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+.DS_Store
+.vscode/
+.idea/
+slurm-*.out

@@ -1,0 +1,21 @@
+{
+  "out": "../data/QR-Restore-10K",
+  "n_train": 8000,
+  "n_val": 1000,
+  "n_test": 1000,
+  "size": 256,
+  "seed": 10423,
+  "min_len": 10,
+  "max_len": 40,
+  "ecc": "M",
+  "border": 4,
+  "k_min": 5,
+  "k_max": 15,
+  "sigma_rule": "k/3",
+  "noise_min": 0.01,
+  "noise_max": 0.03,
+  "aligned": true,
+  "workers": 4,
+  "opencv": "5.0.0",
+  "numpy": "2.2.6"
+}

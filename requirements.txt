@@ -1,0 +1,7 @@
+# dataset generation / verification
+numpy>=2.0
+opencv-python>=4.8
+qrcode>=7.4
+pandas>=2.0
+pyzbar>=0.1.9      # needs the zbar C library: `brew install zbar` (macOS) / `apt install libzbar0` (Ubuntu)
+matplotlib>=3.7
