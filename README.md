@@ -11,17 +11,17 @@ Both are evaluated on PSNR, SSIM and, as the primary metric, **Decoding Success 
 
 ---
 
-## Status (updated Nov 18)
+## Status (updated Nov 19)
 
 | Item | Owner | Status |
 |---|---|---|
 | QR-Restore-10K generator + verification | Amey | ✅ Done ([details](docs/dataset.md)) |
 | Evaluation script: DSR / PSNR / SSIM per k, latency, Facades metrics | Amey | ✅ `scripts/eval_restoration.py` |
-| Classical baselines (no restoration / Otsu / Wiener) | Amey | ✅ [results below](#classical-baselines--read-this) |
-| Colab notebook: Facades replication + QR Pix2Pix | Amey | ✅ ready, tested end-to-end on CPU: `notebooks/colab_pix2pix.ipynb` |
-| Pix2Pix replication on CMP Facades | Amey | ⏳ running on Colab |
-| Pix2Pix baseline on QR-Restore-10K | Amey | ⏳ running on Colab |
-| **Decide: keep dataset v1 or make degradation harder (see Wiener result)** | All | ⬜ |
+| Classical baselines (no restoration / Otsu / Wiener) | Amey | ✅ [results below](#classical-baselines-read-this) |
+| Colab notebook: Facades replication + QR Pix2Pix | Amey | ✅ `notebooks/colab_pix2pix.ipynb` |
+| Pix2Pix replication on CMP Facades | Amey | ✅ **matches the released model** ([results](#first-results-nov-19-a100-166-gpu-hours)) |
+| Pix2Pix baseline on QR-Restore-10K (v1) | Amey | ✅ **100% DSR at every blur level**: v1 is too easy |
+| **Design dataset v2: harder degradation that Wiener and Pix2Pix don't solve** | All | ⬜ **decide now**, before the DDPM work starts |
 | Slurm/GPU environment + DDPM setup | Divyansh | ⬜ |
 | **Midway executive summary (due Fri Nov 20, 11:59pm)** | All | ⬜ |
 | DDPM training, DDIM step ablation, latency logging | Divyansh, Sai | ⬜ |
@@ -46,7 +46,8 @@ QR-Restore/
 │   └── figures/qr_restore_samples.png
 ├── results/
 │   ├── dataset/               # decode_report.json + config.json from the generator run
-│   └── classical/             # classical baseline results on the test split
+│   ├── classical/             # classical baseline results on the test split
+│   └── pix2pix_v1/            # first Colab run: tables, figures, compute, executed notebook
 └── data/                      # NOT tracked in git (~950 MB); regenerate locally (below)
 ```
 
@@ -90,6 +91,48 @@ Clean images decode 100%, which confirms the evaluation harness works.
 ### ⚠️ Change from the proposal: please read
 
 The proposal specified kernel sizes 5–15 with OpenCV's default σ, which is at most 2.6 px. In a 600-image pilot, **pyzbar decoded 100% of those blurred inputs**, so DSR could not show any improvement from restoration. We kept k = 5–15 as the severity levels but set **σ = k/3** (1.67–5 px) with a full Gaussian kernel. That spans "always decodable" at k ≤ 7 to "never decodable" at k = 15. The original spec can still be generated with `--sigma-rule opencv`. The midway report should mention this change.
+
+## First results (Nov 19, A100, 1.66 GPU-hours)
+
+Everything is in [`results/pix2pix_v1/`](results/pix2pix_v1/), including the executed notebook with its full logs.
+
+**Facades replication.** Our retrain matches the authors' released checkpoint almost exactly (labels→photo, same 106 test images, same metrics):
+
+| Facades labels→photo (106 test) | L1 ↓ | PSNR ↑ | SSIM ↑ |
+|---|---|---|---|
+| Released model (Isola et al.) | 0.1813 | 12.54 | 0.2363 |
+| Our retrain (200 epochs, batch 1, repo defaults, 0.53 h on A100) | 0.1805 | 12.54 | 0.2360 |
+
+**QR-Restore-10K v1, test split (1,000 images):**
+
+| Method | PSNR | SSIM | DSR % | k=5 | k=7 | k=9 | k=11 | k=13 | k=15 | ms/img (A100) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| No restoration (blurred input) | 12.55 | 0.564 | 47.5 | 100 | 100 | 75.2 | 15.9 | 2.0 | 0.0 | – |
+| Otsu threshold | 10.69 | 0.687 | 34.6 | 100 | 100 | 15.2 | 0.0 | 0.0 | 0.0 | – |
+| Wiener deconvolution (true σ) | 16.40 | 0.609 | 96.9 | 100 | 100 | 99.4 | 99.4 | 100 | 85.2 | – |
+| **Pix2Pix** (25 epochs, batch 1, 1.03 h) | **68.13** | **1.000** | **100** | 100 | 100 | 100 | 100 | 100 | 100 | 2.7 |
+
+![Pix2Pix samples](results/pix2pix_v1/qr_pix2pix_samples.png)
+
+**What this means.** Pix2Pix recovers the exact ground truth: PSNR 68 dB means essentially every pixel is right. It does this even at σ = 5 px, where the blur is wider than a QR module.
+
+The training log tells the same story. The L1 term drops to ~0 within the first epochs. The discriminator then sits at chance (all losses ≈ ln 2 ≈ 0.693) because the outputs can't be told apart from the targets.
+
+This is a genuine deblurring result, not a bug:
+- test payloads never appear in training
+- the evaluation code was checked on known inputs
+- the sample outputs match ground truth to the module
+
+But it leaves **no room to compare GAN vs. diffusion on v1**: both will score 100%.
+
+The midway report can use this as the motivating finding for **dataset v2**. That needs degradations that a fixed, invertible Gaussian blur at low noise doesn't cover, chosen so that no restoration gives low DSR and Pix2Pix doesn't saturate. Candidates:
+- unknown kernels (disk defocus, motion blur)
+- JPEG compression
+- low-resolution capture
+- perspective warps
+- heavier noise
+
+**Drive sync issue (fixed in the notebook):** after the run, Drive was missing most output files, because Colab ended the runtime before its background Drive upload finished. The notebook now ends with a cell that downloads a results zip and forces the Drive upload (`drive.flush_and_unmount()`).
 
 ## Classical baselines (read this)
 
@@ -156,3 +199,4 @@ The course requires this in the midway report, poster and final summary, so keep
 |---|---|---|---|---|---|
 | Nov 18 | Dataset generator + verifier (`scripts/`) | Claude (Cowork) | Wrote both scripts. Ran the pilot that showed the proposal's blur level was too mild. Measured decode rates across σ. Set up this repo. | Amey picked the final blur setting (σ = k/3, full kernel) from the measured options. The team will review it. | Clean DSR = 100% on all 10k. All clean images binary. No payload overlap between splits. Aligned images match pixel-for-pixel. Same hashes on two machines. |
 | Nov 18 | Evaluation script, classical baselines, Colab notebook | Claude (Cowork) | Wrote `eval_restoration.py` and the notebook. Read the pix2pix repo to choose the right flags. Ran the classical baselines and flagged that Wiener nearly solves v1. | Amey chose Colab and the run plan. The team decides the v1 vs. v2 question. | Eval checked on known inputs: clean images as predictions give 100% DSR and SSIM 1.0, and blurred images reproduce the verifier's 47.5%. Whole notebook run end-to-end in a CPU test mode (tiny data, 1 epoch, fake Facades) before the GPU run. Resume-from-checkpoint tested. |
+| Nov 19 | Analysis of the first Colab run | Claude (Cowork) | Pulled the tables and figures out of the executed notebook. Checked the training logs. Wrote up the results. Added the Drive flush and export cell. | Amey ran the full Colab pipeline on an A100 and checked that every cell finished. | Pix2Pix's perfect score was checked against the loss logs (L1 → 0, discriminator at chance) and the sample figure. Test payloads are disjoint from training. The eval code was already checked on known inputs. New notebook cell re-tested in CPU mode. |

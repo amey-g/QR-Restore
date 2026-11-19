@@ -1,0 +1,19 @@
+hours                    gpu
+stage                                                            
+generate QR-Restore-10K               0.01  NVIDIA A100-SXM4-40GB
+verify dataset (pyzbar)               0.00  NVIDIA A100-SXM4-40GB
+download facades                      0.02  NVIDIA A100-SXM4-40GB
+download released facades model       0.00  NVIDIA A100-SXM4-40GB
+train facades pix2pix                 0.53  NVIDIA A100-SXM4-40GB
+test facades_pix2pix                  0.01  NVIDIA A100-SXM4-40GB
+eval facades_pix2pix                  0.00  NVIDIA A100-SXM4-40GB
+test facades_label2photo_pretrained   0.01  NVIDIA A100-SXM4-40GB
+eval facades_label2photo_pretrained   0.00  NVIDIA A100-SXM4-40GB
+QR pilot (800 imgs, 1 epoch)          0.01  NVIDIA A100-SXM4-40GB
+train QR pix2pix                      1.03  NVIDIA A100-SXM4-40GB
+QR test inference                     0.03  NVIDIA A100-SXM4-40GB
+QR eval (pyzbar)                      0.00  NVIDIA A100-SXM4-40GB
+latency                               0.00  NVIDIA A100-SXM4-40GB
+classical baselines                   0.01  NVIDIA A100-SXM4-40GB
+
+Total: 1.66 GPU-session hours

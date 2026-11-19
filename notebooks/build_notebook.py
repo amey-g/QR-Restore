@@ -252,6 +252,23 @@ print(cs.to_string()); print(f"\\nTotal: {log.seconds.sum() / 3600:.2f} GPU-sess
 cs.to_csv(SUM / "compute_summary.csv")
 print(f"\\nEverything is in {RUN}")"""))
 
+cells.append(md("""## 8. Save to Drive and download the results
+
+Colab uploads Drive writes in the background. If the runtime ends before the upload queue drains, files can go missing from Drive. This cell forces the upload, then zips everything except checkpoints and test images (a few MB) and downloads it."""))
+cells.append(code("""exp = WORK / "qr_results_export"
+shutil.rmtree(exp, ignore_errors=True)
+n = 0
+for p in RUN.rglob("*"):
+    if p.is_file() and p.suffix != ".pth" and "/web/" not in str(p) and "/results/" not in str(p) and p.suffix != ".zip":
+        out = exp / p.relative_to(RUN); out.parent.mkdir(parents=True, exist_ok=True); shutil.copy2(p, out); n += 1
+zip_path = shutil.make_archive(str(WORK / "qr_results_export"), "zip", exp)
+print(f"{n} files, {os.path.getsize(zip_path) / 1e6:.1f} MB")
+if IN_COLAB:
+    from google.colab import files
+    files.download(zip_path)
+    drive.flush_and_unmount()   # make sure checkpoints and results actually reach Drive
+    print("Drive flushed. Wait for the download, then you can close the tab.")"""))
+
 nb = nbf.v4.new_notebook(cells=cells, metadata={
     "accelerator": "GPU", "colab": {"provenance": [], "gpuType": "A100"},
     "kernelspec": {"display_name": "Python 3", "name": "python3"}, "language_info": {"name": "python"}})
