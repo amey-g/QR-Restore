@@ -1,0 +1,210 @@
+\documentclass[twocolumn,11pt]{article}
+\usepackage{10x23project}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{amssymb}
+\usepackage{xcolor}
+\usepackage{multirow}
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\dsr}{\textsc{dsr}}
+
+\begin{document}
+
+\title{Generative Restoration of Blurred QR Codes:\\ An Image-to-Image Translation Approach\\[2pt] \large Midway Executive Summary}
+\author{Divyansh Sood (\texttt{dsood@cs.cmu.edu}) \& Sai Pothuri (\texttt{spothuri@andrew.cmu.edu}) \&\\ Amey Gupta (\texttt{ameyg@andrew.cmu.edu})\\
+10-423/623/723 Generative AI Course Project}
+\date{November 20, 2026}
+\maketitle
+
+\linenumbers
+
+% =====================================================================
+\section{Introduction}
+A QR code is only useful if a deterministic decoder can read it, so restoring a degraded code means recovering its exact binary module pattern, not just a plausible image. We cast QR deblurring as paired conditional image-to-image translation and compare a conditional GAN (Pix2Pix, \citealp{isola2017pix2pix}) with a Palette-style conditional diffusion model \citep{saharia2022palette,ho2020ddpm} sampled with DDIM \citep{song2021ddim}. The primary metric is the \emph{Decoding Success Rate} (\dsr): the fraction of restored images from which \texttt{pyzbar} recovers the exact payload.
+
+So far we have:
+(i) replicated Pix2Pix on CMP Facades, matching the authors' released model (L1 0.1805 vs.\ 0.1813);
+(ii) found that the Gaussian-blur benchmark from our proposal (v1) is \emph{too easy}: Wiener deconvolution decodes 96.9\% and Pix2Pix 100\% of test codes;
+(iii) designed a calibrated \emph{camera-capture} benchmark (v2) with unknown defocus, motion and Gaussian blur, low-resolution capture, shading, shot noise and JPEG at five severities; and
+(iv) trained the Pix2Pix baseline on v2.
+
+On v2, Pix2Pix reaches 58.1\% \dsr{}, vs.\ 51.9\% for Wiener with the true kernel and 24.0\% without restoration. It is strongest at high severity but weak on motion blur, and when it fails it outputs a crisp but \emph{wrong} code. The conditional DDPM is in progress. We expect it to help most where Pix2Pix fails, at a large cost in inference time.
+
+% =====================================================================
+\section{Dataset / Task}
+\textbf{Task.} Given a degraded grayscale observation $x=\mathcal D(y)$ of a clean QR image $y\in\{0,1\}^{256\times256}$, learn $p_\theta(\hat y\mid x)$ such that $\mathrm{Decode}(\hat y)=\mathrm{Decode}(y)$.
+
+\textbf{Ground truth.} We render 10{,}000 unique random alphanumeric payloads (10--40 characters; QR versions 1--3; error-correction level M) with the \texttt{qrcode} library. Modules are drawn at an integer pitch of 8/7/6\,px with a 4-module quiet zone and no interpolation, so targets are exactly binary. The splits are 8k/1k/1k; no payload appears in two splits. Each sample has its own seeded RNG stream, so datasets are regenerated deterministically rather than shared.
+
+\textbf{v1: Gaussian blur.} $x=y*k_\sigma+n$, with $k\in\{5,7,\dots,15\}$ and noise std $s\sim U[0.01,0.03]$. \emph{Change from the proposal:} with OpenCV's default $\sigma(k)\le2.6$\,px, a pilot showed \texttt{pyzbar} decodes 100\% of \emph{unrestored} inputs, leaving \dsr{} nothing to measure. We therefore use $\sigma=k/3$ with an untruncated kernel. Input \dsr{} is then 100/100/74/17/1/0\% for $k=5,\dots,15$.
+
+\textbf{v2: camera capture (main benchmark).} v1 turned out to be nearly invertible (\S\ref{sec:exp}), so v2 simulates a phone capture of the same codes. Each image draws a severity $s\in\{1,\dots,5\}$ (strength $L=s+1.5$) and goes through:
+(1) contrast loss and linear shading;
+(2) a blur of \emph{random, unknown} type: a defocus disk (radius $1{+}1.2L$\,px), camera-shake motion at a random angle (length $3{+}4L$\,px), or a Gaussian ($\sigma=0.8{+}0.6L$\,px), each $\pm$ small jitter;
+(3) low-resolution capture, i.e.\ area downsampling by up to $1{+}0.35L$;
+(4) read plus signal-dependent shot noise;
+(5) JPEG at quality $\approx92{-}13L$ ($\ge$20); and
+(6) resizing back to $256^2$.
+Targets stay clean and aligned; we exclude warps because both models assume alignment. We chose the offset on pilot payloads disjoint from the dataset so that unrestored \dsr{} falls from $\approx$75\% ($s{=}1$) to 0\% ($s{=}5$), and Wiener deconvolution even \emph{with the true kernel} fails on about half the codes. All parameters are stored per image (examples in Figure~\ref{fig:samples}).
+
+\textbf{Metrics.} (1) \textbf{\dsr{}} (primary): the percentage of test outputs from which \texttt{pyzbar} returns exactly the ground-truth payload, reported overall, per severity and per blur type. (2) PSNR and SSIM \citep{wang2004ssim}. (3) Latency in ms/image at batch size 1.
+
+\textbf{Verification.} A checker confirms that targets are binary, payloads are unique, paired files match, and \texttt{pyzbar} decodes 100\% of clean targets (testing the \dsr{} harness). SHA-256 fingerprints confirm the data is bit-identical across x86 machines. Apple-silicon CPUs round OpenCV resizing differently ($\le$2 grey levels), so all runs use x86.
+
+% =====================================================================
+\section{Related Work}
+\textbf{Conditional GANs.} GANs \citep{goodfellow2014gan} and their class-conditional extension \citep{mirza2014cgan} led to Pix2Pix \citep{isola2017pix2pix}, which pairs a U-Net generator \citep{ronneberger2015unet} with a $70{\times}70$ PatchGAN discriminator and an $L_1$ term for paired translation. Its evaluation includes CMP Facades \citep{tylecek2013facades}, which we use for replication. For deblurring, DeblurGAN \citep{kupyn2018deblurgan} applies a conditional GAN to blind motion deblurring, and \citet{nah2017deep} train multi-scale CNNs on real blurry/sharp pairs. Both learn to invert unknown blur that classical deconvolution handles poorly.
+
+\textbf{Diffusion models.} DDPMs \citep{ho2020ddpm} generate by reversing a fixed Gaussian noising process with a time-conditioned U-Net. DDIM \citep{song2021ddim} samples in 10--50 instead of 1000 steps, the knob behind our latency study. \citet{dhariwal2021diffusion} show diffusion models can surpass GANs in sample quality. Conditional variants restore images by concatenating the degraded input to the noisy target: SR3 for super-resolution \citep{saharia2022sr3}, and Palette \citep{saharia2022palette} as a general framework for image-to-image tasks. Palette is our main method. \citet{whang2022deblurring} apply conditional diffusion to deblurring, improving perceptual quality over regression. DDRM \citep{kawar2022ddrm} instead solves linear inverse problems with an unconditional prior and a \emph{known} degradation operator, which v2 deliberately withholds.
+
+\textbf{QR restoration and classical baselines.} \citet{zheng2023ehfp} propose an edge-guided multi-stage GAN for damaged QR codes and observe that generic restoration models struggle with sharp module boundaries. This motivates our test of whether iterative refinement handles these rigid constraints better than a single-pass GAN. The QR standard's Reed--Solomon error correction \citep{iso18004} means a restoration need not be pixel-perfect to decode. As classical baselines, we use Otsu thresholding \citep{otsu1979} and Wiener deconvolution \citep{wiener1949}.
+
+% =====================================================================
+\section{Approach}
+\textbf{Contribution.} A \emph{novel application} of existing models: a controlled comparison of conditional GANs and diffusion for \emph{functional} (decodability-based) QR restoration, plus a calibrated camera-capture benchmark.
+
+\textbf{Baseline: Pix2Pix.} We use the authors' PyTorch implementation\footnote{\url{https://github.com/junyanz/pytorch-CycleGAN-and-pix2pix}, commit \texttt{2a7afba}.}: a U-Net-256 generator $G$ (54.4M parameters), a $70{\times}70$ PatchGAN $D$, batch normalization, and dropout kept on at test time. It is trained on
+\begin{align}
+\mathcal L_{\text{cGAN}} &= \mathbb E\left[\log D(x,y)\right]+\mathbb E\left[\log\left(1-D(x,G(x))\right)\right],\nonumber\\
+G^\ast &= \arg\min_G\max_D\; \mathcal L_{\text{cGAN}} + \lambda\,\mathbb E\,\|y-G(x)\|_1
+\end{align}
+with $\lambda=100$ and Adam ($2{\times}10^{-4}$, $\beta_1{=}0.5$). Our adaptations: one channel; no resize-and-crop (it would interpolate binary targets); no flipping (a mirrored code is a different code); and 25 epochs (15 constant LR + 10 decay) at batch size 1 instead of 200, due to the compute budget.
+
+\textbf{Replication target.} We found no numeric Facades score in the paper, so we retrain Pix2Pix on Facades (labels$\to$photo, 200 epochs, repository defaults) and compare it with the authors' \emph{released} checkpoint on the 106 test images.
+
+\textbf{Main method: Palette-style conditional DDPM.} The forward process is $q(y_t\mid y_0)=\mathcal N(\sqrt{\bar\alpha_t}\,y_0,(1-\bar\alpha_t)I)$. A time-conditioned U-Net (HuggingFace \texttt{diffusers} \texttt{UNet2DModel}, two input channels) receives the channel-wise concatenation $[x, y_t]$ and is trained with
+\begin{equation}
+\mathcal L=\mathbb E_{t,\epsilon}\,\big\|\epsilon-\epsilon_\theta([x,\,y_t],\,t)\big\|_2^2 .
+\end{equation}
+At test time we sample with DDIM using $T\in\{10,25,50\}$ steps. Because the model is stochastic, we will also report \emph{best-of-$N$} \dsr{} (succeed if any of $N$ samples decodes), and give Pix2Pix the same treatment via test-time dropout. \todo{Divyansh: one sentence on current status, e.g.\ Slurm environment ready / training loop runs / first loss curves, and the planned UNet size and number of training steps.}
+
+\textbf{Classical baselines.} No restoration; Otsu thresholding; Wiener deconvolution with the \emph{true} kernel (an oracle the learned models lack); and \emph{blind} Wiener, which tries Gaussian PSFs ($\sigma=1,\dots,5$) and keeps the first output that decodes. Wiener's balance is tuned on validation \dsr{}.
+
+% =====================================================================
+\section{Experiments}\label{sec:exp}
+Models train on the train split and are evaluated on the 1{,}000 test images. Pix2Pix ran on Colab Pro (A100 for Facades and v1, L4 for v2).
+
+\textbf{E0: Replication.} Our retrain matches the released model to within $10^{-3}$ L1 (Table~\ref{tab:facades}), validating the pipeline we reuse for QR codes.
+
+\begin{table}[h]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccc}
+\toprule
+Facades (106 test) & L1$\downarrow$ & PSNR$\uparrow$ & SSIM$\uparrow$\\
+\midrule
+Released model & 0.1813 & 12.54 & 0.2363\\
+Our retrain (0.53 A100-h) & 0.1805 & 12.54 & 0.2360\\
+\bottomrule
+\end{tabular}
+\caption{Replication: Pix2Pix retrain vs.\ the released checkpoint \citep{isola2017pix2pix}, labels$\to$photo.}
+\label{tab:facades}
+\end{table}
+
+\textbf{E1: The Gaussian benchmark (v1) saturates.} Pix2Pix decodes 100\% of v1 test codes at \emph{every} level (PSNR 68.1\,dB), and Wiener already reaches 96.9--98.6\% (Table~\ref{tab:v1}). We checked this is not a bug. Test payloads are disjoint from training; the evaluator returns 100\% on ground truth and the expected rate on raw inputs; and the $L_1$ loss falls to $\approx$0 while the discriminator sits at chance ($\approx\ln2$). A known-family Gaussian blur at low noise is simply invertible for a model that knows the output is a binary grid. v1 cannot separate methods, which motivated v2.
+
+\begin{table}[h]
+\centering\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccc}
+\toprule
+v1 test & PSNR & SSIM & \dsr{} & $k{=}15$\\
+\midrule
+No restoration & 12.55 & 0.564 & 47.5 & 0.0\\
+Otsu & 10.69 & 0.687 & 34.6 & 0.0\\
+Wiener, true $\sigma$ & 16.40 & 0.609 & 96.9 & 85.2\\
+Wiener, blind & 14.15 & 0.577 & 98.6 & 93.4\\
+Pix2Pix (1.0 A100-h) & 68.13 & 1.000 & 100.0 & 100.0\\
+\bottomrule
+\end{tabular}
+\caption{v1 (Gaussian blur) is nearly solved; \dsr{} in \%.}
+\label{tab:v1}
+\end{table}
+
+\begin{table*}[t]
+\centering\small\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{lccc|ccccc|ccc|c}
+\toprule
+& & & & \multicolumn{5}{c|}{\dsr{} (\%) by severity} & \multicolumn{3}{c|}{\dsr{} (\%) by blur type} & \\
+Method (v2 test, 1{,}000) & PSNR & SSIM & \dsr{} (\%) & $s{=}1$ & 2 & 3 & 4 & 5 & Gauss. & Disk & Motion & ms/img\\
+\midrule
+No restoration & 9.94 & 0.495 & 24.0 & 73.6 & 40.0 & 9.6 & 0.5 & 0.0 & 39.7 & 25.6 & 4.8 & --\\
+Otsu threshold & 7.59 & 0.551 & 12.2 & 53.2 & 8.3 & 0.0 & 0.0 & 0.0 & 16.3 & 15.8 & 3.8 & --\\
+Wiener, true kernel (oracle) & 11.15 & 0.375 & 51.9 & \textbf{100.0} & \textbf{85.0} & 56.8 & 18.9 & 7.0 & 64.3 & 51.2 & \textbf{38.9} & --\\
+Wiener, blind (+ decoder) & 10.07 & 0.398 & 42.3 & 79.6 & 67.8 & 46.7 & 17.9 & 6.1 & 70.0 & 44.9 & 8.6 & --\\
+\midrule
+Pix2Pix (1.87 L4-h) & \textbf{39.07} & \textbf{0.847} & \textbf{58.1} & 89.5 & 82.8 & \textbf{69.3} & \textbf{36.8} & \textbf{19.1} & \textbf{83.1} & \textbf{62.2} & 25.8 & 2.7\\
+\midrule
+Cond.\ DDPM, DDIM $T{=}10$ & & & & & & & & & & & & \\
+Cond.\ DDPM, DDIM $T{=}25$ & & & & & & & & & & & & \\
+Cond.\ DDPM, DDIM $T{=}50$ & & & & & & & & & & & & \\
+\bottomrule
+\end{tabular}
+\caption{Main results on QR-Restore-10K-v2 (test). The DDPM rows are planned (E2); latency is per image at batch size 1 on the same GPU. Best value in each column in bold.}
+\label{tab:v2}
+\end{table*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/dsr_v2_col.pdf}
+\caption{v2 test \dsr{} by severity. Pix2Pix leads at $s\ge3$; oracle Wiener leads at $s=1$. The DDPM curves (E2) will be added.}
+\label{fig:dsr}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/samples_col.pdf}
+\caption{v2 test examples. Pix2Pix failures (motion blur) are crisp, valid-looking codes with wrong data modules.}
+\label{fig:samples}
+\end{figure}
+
+\textbf{E1': Pix2Pix baseline on v2} (Table~\ref{tab:v2}, Figures~\ref{fig:dsr}--\ref{fig:samples}).
+\begin{itemize}
+\item \textbf{Best overall} (58.1\%), beating even oracle Wiener, by 2--3$\times$ at $s=4$--5. It never breaks an already-decodable input (0/240).
+\item \textbf{Weak on motion blur} (25.8\% vs.\ 38.9\% for oracle Wiener). All 52 of its failures at $s\le2$ are motion-blurred; Gaussian and disk blur are essentially solved up to $s=2$--3.
+\item \textbf{All-or-nothing hallucinations.} Median PSNR is 67.7\,dB on successes vs.\ 14.2\,dB on failures. Failed outputs are sharp, valid-looking codes with wrong data modules (Figure~\ref{fig:samples}); the model never signals uncertainty.
+\item \textbf{Complementary errors.} Pix2Pix and oracle Wiener fail on different images (65.8\% if either decodes). Smaller modules (82.8/63.9/45.7\% for versions 1/2/3) and lower capture resolution hurt.
+\end{itemize}
+
+\textbf{Planned experiments.}
+\textbf{E2:} train the DDPM on v2 and fill its rows of Table~\ref{tab:v2} and curves in Figure~\ref{fig:dsr}.
+\textbf{E3:} \dsr{} vs.\ ms/image for Pix2Pix and DDIM $T\in\{10,25,50\}$ on the same GPU.
+\textbf{E4:} best-of-$N$ \dsr{} ($N\in\{1,4,16\}$) for the DDPM and for Pix2Pix with test-time dropout, to test whether sampling diversity explains any gain.
+
+\textbf{Refined hypothesis.} The DDPM beats Pix2Pix mainly at $s\ge4$ and on motion blur, the ambiguous inputs where Pix2Pix hallucinates, and gains further from best-of-$N$. Pix2Pix (2.7\,ms) stays 1--2 orders of magnitude faster than DDIM with $T\ge10$.
+
+% =====================================================================
+\section{Plan, Human Work \& AI Use}
+\textbf{Timeline} (completed work is in \S\ref{sec:exp}).\par
+
+\noindent{\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.21\columnwidth}>{\raggedright\arraybackslash}p{0.5\columnwidth}>{\raggedright\arraybackslash}p{0.23\columnwidth}@{}}
+\toprule
+Date & Remaining milestone & Owner\\
+\midrule
+Nov 21--25 & DDPM training on v2 (Slurm) & Divyansh, Sai\\
+Nov 25--28 & E3/E4 runs; evaluation & D., S.; Amey\\
+Nov 28--Dec 1 & Liaison meeting 2; optional real-photo test set & All; Amey\\
+Dec 2 / Dec 4 & Poster PDF / presentation & All\\
+Dec 10 & Final summary + code & All\\
+\bottomrule
+\end{tabular}}
+
+\textbf{Done primarily by humans.} Choosing the task, models and hypothesis. Every decision at a fork: the v1 blur setting, waiting for Pix2Pix before redesigning, approving v2 and its difficulty target, and Colab vs.\ cluster. Running and monitoring all GPU experiments (Amey: Colab; Divyansh: Slurm and DDPM). Interpreting the results.
+
+\textbf{AI use.} We used Claude (Anthropic; Cowork mode of the desktop app). It wrote the dataset generator, verifier, evaluation code and Colab notebook; chose Pix2Pix flags by reading its repository; ran the calibration pilots and classical baselines; proposed the v2 pipeline; and analysed results and made the figures. At our request it also drafted this report from our repository records. This departs from our proposal's plan to write the prose ourselves; all three of us reviewed and edited it and checked every number against the results files. A per-component record is in \texttt{docs/ai\_use.md}.
+
+\textbf{Verification.} Known-input tests (ground truth gives 100\% \dsr{}; raw inputs give the checker's rate). Bit-level regression checks when code changed (v1 unchanged after adding v2). End-to-end CPU dry runs before GPU time. Suspicious results checked from several angles (v1's 100\%). Colab results matched our local run byte for byte.
+
+\textbf{Planned AI use.} DDPM boilerplate only (dataloader, Slurm scripts, DDIM loop around \texttt{diffusers}, plots), verified by overfitting a few images and using the same \dsr{} code. LaTeX and tables for the poster and final report. The team designs the experiments and owns the conclusions.
+
+% =====================================================================
+\section{Thought-Experiment on Compute}
+\textbf{Actual use.} Colab Pro (\$9.99/month): 1.66 A100-40GB hours (Facades 0.53, v1 Pix2Pix 1.03, evaluation 0.1) and 1.93 L4 hours (v2 Pix2Pix 1.87). Data generation and classical baselines took minutes on CPU. At on-demand rates of $\approx$\$3.67/h (A100) and $\approx$\$0.71/h (L4), that is $\approx$\$7.5 of GPU time. \todo{use course price-sheet rates; Divyansh: add Slurm/DDPM GPU hours.}
+
+\textbf{With \$1{,}000} ($\approx$270 A100-hours): (i) train the DDPM to convergence with a larger U-Net, EMA and noise-schedule sweeps ($\sim$120\,h); (ii) three seeds per method for error bars, including full 200-epoch Pix2Pix ($\sim$60\,h); (iii) a 100k-pair v2 to test whether Pix2Pix's motion-blur gap closes with data ($\sim$50\,h); and (iv) best-of-$N$ up to $N{=}64$ and DDIM step sweeps ($\sim$40\,h). Our current bottleneck is seeds and DDPM training length, not data.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

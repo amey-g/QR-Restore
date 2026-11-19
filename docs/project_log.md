@@ -108,7 +108,7 @@ These were run before any GPU training, to have reference rows for the results t
 | **Wiener deconvolution, true σ** (balance tuned on val) | 16.40 | 0.609 | **96.9%** | 85.2% |
 
 Two more one-off checks:
-- **Without the true σ.** Wiener tried at each of the 6 σ values used in v1, keeping any output that decodes, reaches 98.1%. The scripted blind baseline, which tries σ = 1…5 instead, reaches 89.0%.
+- **Without the true σ.** Wiener tried at each of the 6 σ values used in v1, keeping any output that decodes, reaches 98.1%. The scripted blind baseline, which tries σ = 1…5 instead, reaches 98.6% (`results/classical/summary_all.json`).
 - **More noise.** Wiener with the true σ still decodes 92.3% at noise std U[0.03, 0.06] and 83.0% at U[0.05, 0.10]. Tested on 300 images each.
 
 **Interpretation.** A uniform, known-family Gaussian blur at low noise is nearly invertible, and the QR decoder's error correction absorbs the remaining errors. We flagged that learned models would probably saturate too, and laid out two options:
@@ -272,7 +272,7 @@ PSNR is 39.1 dB (Wiener: 11.2), SSIM 0.847, and latency 2.7 ms/image on the L4.
 - [x] **Pix2Pix on v2:** 58.1% DSR (§9).
 - [ ] Optional: Pix2Pix best-of-N (dropout sampling + decoder check), for a fair comparison with DDPM sampling.
 - [ ] **Conditional DDPM on v2** (Divyansh, Sai). Palette-style conditioning on the blurred image, DDIM sampling at 10/25/50 steps, then latency vs. DSR.
-- [ ] **Midway executive summary**, due Fri Nov 20, 11:59pm:
+- [ ] **Midway executive summary**, due Fri Nov 20, 11:59pm. A draft is in `reports/midway/` (built from the course template); the team needs to review and edit it, and fill in its two red TODOs. It covers:
   - v1 finding
   - Facades replication
   - v2 design and baselines

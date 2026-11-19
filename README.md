@@ -35,7 +35,7 @@ The primary metric is **Decoding Success Rate (DSR)**: the share of restored tes
 | Pix2Pix baseline on v2 | Amey | ✅ **58.1% DSR**, the best method so far; weak on motion blur ([analysis](results/pix2pix_v2/analysis.md)) |
 | Slurm/GPU environment + conditional DDPM (train on v2) | Divyansh | ⬜ |
 | DDPM training, DDIM step ablation, latency vs. DSR | Divyansh, Sai | ⬜ |
-| **Midway executive summary: due Fri Nov 20, 11:59pm** | All | ⬜ |
+| **Midway executive summary: due Fri Nov 20, 11:59pm** | All | 📝 draft in [`reports/midway/`](reports/midway/main.pdf): team review + 2 TODOs left |
 | Poster (Fri Dec 4), final summary + code (Dec 10) | All | ⬜ |
 
 ## Key results so far
@@ -102,6 +102,7 @@ QR-Restore/
 │   ├── colab_pix2pix.ipynb    # Colab: (Facades replication) + QR Pix2Pix train / test / eval
 │   └── build_notebook.py      # rebuilds the notebook from scripts/ so the two never drift apart
 ├── experiments/               # small pilot scripts behind our calibration decisions
+├── reports/midway/            # midway executive summary (LaTeX, course template) + compiled PDF
 ├── results/
 │   ├── dataset/  dataset_v2/       # decode report + generator config of each dataset
 │   ├── classical/  classical_v2/   # classical baselines on each test split
