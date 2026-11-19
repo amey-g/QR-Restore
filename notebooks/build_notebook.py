@@ -56,8 +56,11 @@ for d in (QR / "scripts", CKPT, RES, EVAL):
     d.mkdir(parents=True, exist_ok=True)
 
 if IN_COLAB:
-    !apt-get -qq install -y libzbar0 > /dev/null
+    # zbar C library for pyzbar. Ubuntu 24.04 renamed the package to libzbar0t64, so try both.
+    !apt-get -qq update > /dev/null
+    !apt-get -qq install -y libzbar0 > /dev/null 2>&1 || apt-get -qq install -y libzbar0t64 > /dev/null
     !pip -q install qrcode pyzbar dominate wandb
+    from pyzbar import pyzbar  # fails here (not 2 cells later) if zbar is still missing
 if not P2P.exists():
     !git clone -q https://github.com/junyanz/pytorch-CycleGAN-and-pix2pix.git {{P2P}}
     !cd {{P2P}} && git checkout -q {P2P_COMMIT}
