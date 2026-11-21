@@ -3,85 +3,89 @@
 \usepackage{booktabs}
 \usepackage{array}
 \usepackage{amssymb}
-\usepackage{xcolor}
-\definecolor{revisionmaroon}{HTML}{800000}
-\newcommand{\rev}[1]{\textcolor{revisionmaroon}{#1}}
 \newcommand{\dsr}{\textsc{dsr}}
 \hypersetup{hidelinks}
 
 \begin{document}
 
 \title{Generative Restoration of Blurred QR Codes:\\ An Image-to-Image Translation Approach\\[2pt] \large Midway Executive Summary}
-\author{Divyansh Sood (\texttt{dsood@cs.cmu.edu}) \& Sai Pothuri (\texttt{spothuri@andrew.cmu.edu}) \&\\ Amey Gupta (\texttt{ameyg@andrew.cmu.edu})\\
+\author{Divyansh Sood (\texttt{dsood@andrew.cmu.edu})\\
+Sai Pothuri (\texttt{spothuri@andrew.cmu.edu}) \& Amey Gupta (\texttt{ameyg@andrew.cmu.edu})\\
 10-423/623/723 Generative AI Course Project}
 \date{November 20, 2026}
 \maketitle
 
 % =====================================================================
 \section{Introduction}
-\rev{Can iterative diffusion recover more QR payloads than a single-pass GAN, and how much extra inference time does it take?} We cast QR deblurring as paired conditional image-to-image translation. \rev{We evaluated a conditional GAN (Pix2Pix, \citealp{isola2017pix2pix}) and plan to compare it with a Palette-style conditional diffusion model \citep{saharia2022palette,ho2020ddpm} sampled with DDIM \citep{song2021ddim}.} The primary metric is the \emph{Decoding Success Rate} (\dsr): the fraction of restored images from which \texttt{pyzbar} recovers the exact payload. \rev{Error correction allows a code to decode even when some modules are wrong.}
+Can iterative diffusion recover more QR payloads than a single-pass GAN, and how much extra inference time does it take? We evaluated Pix2Pix \citep{isola2017pix2pix} and plan to compare it with a Palette-style conditional diffusion model \citep{saharia2022palette,ho2020ddpm} sampled with DDIM \citep{song2021ddim}. Our primary metric is decoding success rate (\dsr), the fraction of images from which the decoder recovers the exact payload (Figure~\ref{fig:pipeline}).
 
-So far we have:
-(i) replicated Pix2Pix on CMP Facades, matching the authors' released model (L1 0.1805 vs.\ 0.1813);
-(ii) \rev{found that even our recalibrated Gaussian benchmark (v1) saturates: true-kernel Wiener decodes 96.9\% and Pix2Pix 100\% of test codes};
-(iii) designed a calibrated \emph{camera-capture} benchmark (v2) with unknown defocus, motion and Gaussian blur, low-resolution capture, shading, shot noise and JPEG at five severities; and
-(iv) trained the Pix2Pix baseline on v2.
+We replicated Pix2Pix on CMP Facades and found that it decoded every test code on our Gaussian benchmark (v1). We then built a harder benchmark (v2) with simulated camera degradation. Pix2Pix reaches 58.1\% \dsr{} on v2, compared with 51.9\% for Wiener with the true kernel and 24.0\% without restoration. We expect diffusion to help most on motion blur and at high severity, with longer inference times.
 
-On v2, Pix2Pix reaches 58.1\% \dsr{}, vs.\ 51.9\% for Wiener with the true kernel and 24.0\% without restoration. \rev{Its largest gains over the classical baselines are at high severity, and its weakest blur type is motion. Some failures look sharp even though the restored modules do not yield the original payload. The diffusion results are pending.}
+\begin{figure}[t]
+\centering\small
+\setlength{\fboxsep}{3pt}
+\fbox{\shortstack{Degrade a\\clean QR}}
+\(\to\)
+\fbox{\shortstack{Restore the\\degraded QR}}
+\(\to\)
+\fbox{\shortstack{Decode and\\score}}
+\caption{Evaluation pipeline. Pix2Pix and the planned DDPM take the same degraded image. We compare the decoded payload and restored pixels with the original payload and clean QR code.}
+\label{fig:pipeline}
+\end{figure}
 
 % =====================================================================
 \section{Dataset / Task}
 \textbf{Task.} Given a degraded grayscale observation $x=\mathcal D(y)$ of a clean QR image $y\in\{0,1\}^{256\times256}$, learn $p_\theta(\hat y\mid x)$ such that $\mathrm{Decode}(\hat y)=\mathrm{Decode}(y)$.
 
-\textbf{Ground truth.} We render 10{,}000 unique random alphanumeric payloads (10--40 characters; QR versions 1--3; error-correction level M) with the \texttt{qrcode} library. Modules are drawn at an integer pitch of 8/7/6\,px with a 4-module quiet zone and no interpolation, so targets are exactly binary. The splits are 8k/1k/1k; no payload appears in two splits. Each sample has its own seeded RNG stream, so datasets are regenerated deterministically rather than shared.
+\textbf{Ground truth.} We render 10{,}000 unique random alphanumeric payloads (10--40 characters, QR versions 1--3, error-correction level M) with the \texttt{qrcode} library. Modules are drawn at an integer pitch of 8/7/6\,px with a 4-module quiet zone and no interpolation, so targets are exactly binary. The train, validation, and test splits contain 8{,}000, 1{,}000, and 1{,}000 distinct payloads. We regenerate the pairs from seed 10423 and a separate random stream for each sample.
 
-\textbf{v1: Gaussian blur.} \rev{$x=\operatorname{clip}(y*k_\sigma+n,0,1)$, with severity label $k\in\{5,7,\dots,15\}$ and Gaussian noise with standard deviation sampled uniformly from $[0.01,0.03]$. All 600 unrestored pilot images decoded with OpenCV's default $\sigma(k)\le2.6$\,px. We switched to $\sigma=k/3$ and a $2\lceil3\sigma\rceil+1$ pixel kernel. Across all 10{,}000 v1 inputs, \dsr{} by severity fell to 100/100/74/17/1/0\%.}
+\textbf{v1: Gaussian blur.} $x=\operatorname{clip}(y*k_\sigma+n,0,1)$, with severity label $k\in\{5,7,\dots,15\}$ and Gaussian noise with standard deviation sampled uniformly from $[0.01,0.03]$. All 600 unrestored pilot images decoded with OpenCV's default $\sigma(k)\le2.6$\,px. We switched to $\sigma=k/3$ and a $2\lceil3\sigma\rceil+1$ pixel kernel. Across all 10{,}000 v1 inputs, \dsr{} by severity fell to 100/100/74/17/1/0\%.
 
-\textbf{v2: camera capture (main benchmark).} \rev{Pix2Pix reached the decoding ceiling on v1 (\S\ref{sec:exp}), so v2 simulates a phone capture of the same codes.} Each image draws a severity $s\in\{1,\dots,5\}$ (strength $L=s+1.5$) and goes through:
+\textbf{v2: camera capture (main benchmark).} Pix2Pix reached the decoding ceiling on v1 (\S\ref{sec:exp}), so v2 simulates a phone capture of the same codes. Each image draws a severity $s\in\{1,\dots,5\}$ (strength $L=s+1.5$) and goes through:
 (1) contrast loss and linear shading;
 (2) a blur of \emph{random, unknown} type: a defocus disk (radius $1{+}1.2L$\,px), camera-shake motion at a random angle (length $3{+}4L$\,px), or a Gaussian ($\sigma=0.8{+}0.6L$\,px), each $\pm$ small jitter;
 (3) low-resolution capture, i.e.\ area downsampling by up to $1{+}0.35L$;
 (4) read plus signal-dependent shot noise;
 (5) JPEG at quality $\approx92{-}13L$ ($\ge$20); and
-(6) resizing back to \rev{$256{\times}256$}.
-\rev{The images stay pixel-aligned by design. On a disjoint 600-image pilot, the chosen offset yielded 73.3\% raw-input \dsr{} at $s{=}1$, 0\% at $s{=}5$, and 52.0\% overall with true-kernel Wiener. We store the degradation parameters per image (Figure~\ref{fig:samples} shows examples). V2 remains synthetic, with real photos and perspective distortion outside the current evaluation.}
+(6) resizing back to $256{\times}256$.
+The images stay pixel-aligned by design. On a disjoint 600-image pilot, the chosen offset yielded 73.3\% raw-input \dsr{} at $s{=}1$, 0\% at $s{=}5$, and 52.0\% overall with true-kernel Wiener. We store the degradation parameters per image (Figure~\ref{fig:samples} shows examples). V2 remains synthetic, with real photos and perspective distortion outside the current evaluation.
 
-\textbf{Metrics.} (1) \textbf{\dsr{}} (primary): the percentage of test outputs from which \texttt{pyzbar} returns exactly the ground-truth payload, reported overall, per severity and per blur type. (2) \rev{PSNR and SSIM \citep{wang2004ssim} compare grayscale output with the clean target. We compute PSNR from the per-image pixel MSE with an 8-bit peak of 255 and cap each score at 100\,dB before averaging.} (3) Latency in ms/image at batch size 1.
+\textbf{Metrics.} We use \texttt{pyzbar} to measure exact payload recovery overall, by severity, and by blur type. QR error correction allows some module errors without changing the payload. PSNR and SSIM \citep{wang2004ssim} compare grayscale output with the clean target. We compute PSNR from per-image pixel MSE with an 8-bit peak of 255 and cap each score at 100\,dB before averaging. Inference latency is in ms/image at batch size 1.
 
-\textbf{Verification.} A checker confirms that targets are binary, payloads are unique, paired files match, and \texttt{pyzbar} decodes 100\% of clean targets (testing the \dsr{} harness). \rev{V2 fingerprints match across the tested x86-64 systems. OpenCV blur and resize rounding differ on the tested Apple-silicon machine by up to two gray levels, so we use x86-64 for comparable runs.}
+\textbf{Verification.} A checker confirms that targets are binary, payloads are unique, paired files match, and \texttt{pyzbar} decodes 100\% of clean targets (testing the \dsr{} harness). V2 fingerprints match across the tested x86-64 systems. OpenCV blur and resize rounding differ on the tested Apple-silicon machine by up to two gray levels, so we use x86-64 for comparable runs.
 
 % =====================================================================
 \section{Related Work}
-\rev{\textbf{Paired restoration.} Pix2Pix \citep{isola2017pix2pix} combines a patch-level adversarial loss with pixel reconstruction and generates an image in one pass. DeblurGAN \citep{kupyn2018deblurgan} adapts conditional GANs to blind motion deblurring. Palette \citep{saharia2022palette} conditions a DDPM \citep{ho2020ddpm} on the observed image throughout denoising. Conditional diffusion has been used for deblurring \citep{whang2022deblurring}. In the planned comparison, DDIM \citep{song2021ddim} will let us vary the number of denoising steps and measure exact payload recovery at each inference budget.}
+\textbf{Paired restoration.} Pix2Pix \citep{isola2017pix2pix} combines a patch-level adversarial loss with pixel reconstruction and generates an image in one pass. DeblurGAN \citep{kupyn2018deblurgan} adapts conditional GANs to blind motion deblurring. Palette \citep{saharia2022palette} conditions a DDPM \citep{ho2020ddpm} on the observed image throughout denoising. Conditional diffusion has been used for deblurring \citep{whang2022deblurring}. In the planned comparison, DDIM \citep{song2021ddim} will let us vary the number of denoising steps and measure exact payload recovery at each inference budget.
 
-\rev{\textbf{QR-specific restoration.} \citet{vangennip2015qr} exploit known QR finder patterns for regularized blind deblurring and use ZBar to evaluate recovery. \citet{zheng2023ehfp} use two stages, edge restoration and QR reconstruction, and evaluate masked damage. These studies motivate decoding as an endpoint and show why QR geometry matters. We evaluated Pix2Pix on simulated camera degradations without giving it blur metadata. Our classical references include Otsu thresholding \citep{otsu1979} and Wiener deconvolution \citep{wiener1949}.}
+\textbf{QR-specific restoration.} \citet{vangennip2015qr} exploit known QR finder patterns for regularized blind deblurring and use ZBar to evaluate recovery. \citet{zheng2023ehfp} use two stages, edge restoration and QR reconstruction, and evaluate masked damage. These studies motivate decoding as an endpoint and show why QR geometry matters. We evaluated Pix2Pix on simulated camera degradations without giving it blur metadata. Our classical references include Otsu thresholding \citep{otsu1979} and Wiener deconvolution \citep{wiener1949}.
 
 % =====================================================================
 \section{Approach}
-\rev{\textbf{Contribution.} We built a calibrated, paired camera-capture benchmark and established Pix2Pix and classical baselines. The planned GAN--diffusion comparison will use the same test images and blur breakdowns to measure exact-payload recovery and inference cost.}
+\textbf{Contribution.} We built a calibrated, paired camera-capture benchmark and established Pix2Pix and classical baselines. The planned GAN--diffusion comparison will use the same test images and blur breakdowns to measure exact-payload recovery and inference cost.
 
-\textbf{Baseline: Pix2Pix.} We use the authors' PyTorch implementation\footnote{\url{https://github.com/junyanz/pytorch-CycleGAN-and-pix2pix}, commit \texttt{2a7afba}.}: a U-Net-256 generator $G$ (54.4M parameters), a $70{\times}70$ PatchGAN $D$, batch normalization, and dropout kept on at test time. It is trained on
+\textbf{Baseline: Pix2Pix.} We use the authors' PyTorch implementation \citep{isola2017pix2pix}, with a U-Net-256 generator $G$ (54.4M parameters), a $70{\times}70$ PatchGAN $D$, batch normalization, and dropout kept on at test time. The generator learns from the discriminator and an $L_1$ reconstruction loss.
 \begin{align}
 \mathcal L_{\text{cGAN}} &= \mathbb E\left[\log D(x,y)\right]+\mathbb E\left[\log\left(1-D(x,G(x))\right)\right],\nonumber\\
 G^\ast &= \arg\min_G\max_D\; \mathcal L_{\text{cGAN}} + \lambda\,\mathbb E\,\|y-G(x)\|_1
 \end{align}
 with $\lambda=100$ and Adam ($2{\times}10^{-4}$, $\beta_1{=}0.5$). Our adaptations: one channel; no resize-and-crop (it would interpolate binary targets); no flipping (a mirrored code is a different code); and 25 epochs (15 constant LR + 10 decay) at batch size 1 instead of 200, due to the compute budget.
 
-\rev{\textbf{Replication target.} The proposal named a published Facades validation L1 score. We could not locate one in Isola et al.\ \citep{isola2017pix2pix}. We compare our 200-epoch retrain with the released labels-to-photo checkpoint on the same 106 CMP Facades test images \citep{tylecek2013facades}, using identical L1, PSNR, and SSIM calculations.}
+\textbf{Replication target.} The proposal named a published Facades validation L1 score. We could not locate one in Isola et al.\ \citep{isola2017pix2pix}. We compare our 200-epoch retrain with the released labels-to-photo checkpoint on the same 106 CMP Facades test images \citep{tylecek2013facades}, using identical L1, PSNR, and SSIM calculations.
 
-\rev{\textbf{Planned method: Palette-style conditional DDPM.} We plan to use the forward process $q(y_t\mid y_0)=\mathcal N(\sqrt{\bar\alpha_t}\,y_0,(1-\bar\alpha_t)I)$ and train a time-conditioned U-Net (HuggingFace \texttt{diffusers} \texttt{UNet2DModel}) on the concatenated input $[x, y_t]$ using}
+\textbf{Planned method: Palette-style conditional DDPM.} We plan to use the forward process $q(y_t\mid y_0)=\mathcal N(\sqrt{\bar\alpha_t}\,y_0,(1-\bar\alpha_t)I)$ and train a time-conditioned U-Net (HuggingFace \texttt{diffusers} \texttt{UNet2DModel}) on the concatenated input $[x, y_t]$ using
 \begin{equation}
 \mathcal L=\mathbb E_{t,\epsilon}\,\big\|\epsilon-\epsilon_\theta([x,\,y_t],\,t)\big\|_2^2 .
 \end{equation}
-\rev{We plan to sample with DDIM at $T\in\{10,25,50\}$ steps while holding the blurred image fixed. DDPM training and evaluation are pending.}
+We plan to sample with DDIM at $T\in\{10,25,50\}$ steps while holding the blurred image fixed. DDPM training and evaluation are pending.
 
-\rev{\textbf{Classical baselines.} We evaluate raw inputs and Otsu thresholding, plus two Wiener variants. True-kernel Wiener receives the per-image blur kernel. Blind Wiener searches five Gaussian widths and checks the raw and thresholded candidates against the known payload, so its candidate selection has oracle access. We choose the shared balance on validation \dsr{} after thresholding for the true-kernel variant.}
+\textbf{Classical baselines.} Raw inputs measure how often the codes already decode. Otsu tests whether binarization alone helps. True-kernel Wiener receives the per-image blur kernel. Blind Wiener searches five Gaussian widths and checks the raw and thresholded candidates against the known payload, so its candidate selection has oracle access. We choose the shared balance on validation \dsr{} after thresholding for the true-kernel variant.
 
 % =====================================================================
 \section{Experiments}\label{sec:exp}
-\rev{Pix2Pix used 8{,}000 QR training pairs and 1{,}000 held-out test pairs per benchmark. The planned DDPM evaluation will use the same v2 splits and receive the degraded images without kernel or severity metadata. A separate 1{,}000-pair validation split is available for tuning.} Pix2Pix ran on Colab Pro (A100 for Facades and v1, L4 for v2).
+Pix2Pix used 8{,}000 QR training pairs and 1{,}000 held-out test pairs per benchmark. The planned DDPM evaluation will use the same v2 splits and receive the degraded images without kernel or severity metadata. A separate 1{,}000-pair validation split is available for tuning. Pix2Pix ran on Colab Pro (A100 for Facades and v1, L4 for v2).
 
-\textbf{E0: Replication.} \rev{Our retrain is within 0.0008 L1 of the released model on the same 106 Facades test images (Table~\ref{tab:facades}).}
+\textbf{E0: Replication.} Our retrain is within 0.0008 L1 of the released model on the same 106 Facades test images (Table~\ref{tab:facades}).
 
 \begin{table}[ht]
 \centering\small
@@ -108,11 +112,11 @@ v1 test & PSNR & SSIM & \dsr{} & $k{=}15$\\
 No restoration & 12.55 & 0.564 & 47.5 & 0.0\\
 Otsu & 10.69 & 0.687 & 34.6 & 0.0\\
 Wiener, true $\sigma$ & 16.40 & 0.609 & 96.9 & 85.2\\
-\rev{Wiener, Gaussian search} & 14.15 & 0.577 & 98.6 & 93.4\\
+Wiener, Gaussian search & 14.15 & 0.577 & 98.6 & 93.4\\
 Pix2Pix (1.0 A100-h) & 68.13 & 1.000 & 100.0 & 100.0\\
 \bottomrule
 \end{tabular}
-\caption{v1 (Gaussian blur) is nearly solved; \dsr{} in \%. \rev{The Gaussian search checks the known payload.}}
+\caption{v1 (Gaussian blur) is nearly solved; \dsr{} in \%. The Gaussian search checks the known payload.}
 \label{tab:v1}
 \end{table}
 
@@ -126,51 +130,51 @@ Method (v2 test, 1{,}000) & PSNR & SSIM & \dsr{} (\%) & $s{=}1$ & 2 & 3 & 4 & 5 
 No restoration & 9.94 & 0.495 & 24.0 & 73.6 & 40.0 & 9.6 & 0.5 & 0.0 & 39.7 & 25.6 & 4.8 & --\\
 Otsu threshold & 7.59 & 0.551 & 12.2 & 53.2 & 8.3 & 0.0 & 0.0 & 0.0 & 16.3 & 15.8 & 3.8 & --\\
 Wiener, true kernel (oracle) & 11.15 & 0.375 & 51.9 & \textbf{100.0} & \textbf{85.0} & 56.8 & 18.9 & 7.0 & 64.3 & 51.2 & \textbf{38.9} & --\\
-\rev{Wiener, Gaussian search} & 10.07 & 0.398 & 42.3 & 79.6 & 67.8 & 46.7 & 17.9 & 6.1 & 70.0 & 44.9 & 8.6 & --\\
+Wiener, Gaussian search & 10.07 & 0.398 & 42.3 & 79.6 & 67.8 & 46.7 & 17.9 & 6.1 & 70.0 & 44.9 & 8.6 & --\\
 \midrule
-Pix2Pix (1.87 L4-h) & \textbf{39.07} & \textbf{0.847} & \textbf{58.1} & \rev{89.55} & 82.8 & \textbf{69.3} & \textbf{36.8} & \textbf{19.1} & \textbf{83.1} & \textbf{62.2} & 25.8 & \rev{2.73}\\
+Pix2Pix (1.87 L4-h) & \textbf{39.07} & \textbf{0.847} & \textbf{58.1} & 89.55 & 82.8 & \textbf{69.3} & \textbf{36.8} & \textbf{19.1} & \textbf{83.1} & \textbf{62.2} & 25.8 & 2.73\\
 \midrule
 Cond.\ DDPM, DDIM $T{=}10$ & & & & & & & & & & & & \\
 Cond.\ DDPM, DDIM $T{=}25$ & & & & & & & & & & & & \\
 Cond.\ DDPM, DDIM $T{=}50$ & & & & & & & & & & & & \\
 \bottomrule
 \end{tabular}
-\caption{Main results on QR-Restore-10K-v2 (test). \rev{The DDPM rows are planned. The recorded Pix2Pix timing is from a batch-one generator run on an NVIDIA L4. Bold marks the best measured performance for each quality or decoding metric.}}
+\caption{Main results on QR-Restore-10K-v2 (test). The DDPM rows are planned. The recorded Pix2Pix timing is from a batch-one generator run on an NVIDIA L4. Bold marks the best measured performance for each quality or decoding metric.}
 \label{tab:v2}
 \end{table*}
 
-\textbf{E1: The Gaussian benchmark (v1) saturates.} Pix2Pix decodes 100\% of v1 test codes at \emph{every} level (PSNR 68.1\,dB), and Wiener already reaches 96.9--98.6\% (Table~\ref{tab:v1}). \rev{We checked the result against disjoint test payloads, clean- and raw-input evaluator controls, and sample restorations. With Pix2Pix at 100\%, v1 leaves no room for a diffusion improvement in \dsr{}. The v2 pilot used the input and true-kernel Wiener scores to choose a difficulty range with room for improvement.}
+\textbf{E1: The Gaussian benchmark (v1) saturates.} Pix2Pix decodes 100\% of v1 test codes at every level, and Wiener reaches 96.9--98.6\% (Table~\ref{tab:v1}). We checked clean and raw inputs, disjoint test payloads, and sample restorations. The saturation led us to calibrate v2 for a broader range of decoding difficulty.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/dsr_v2_col.pdf}
-\caption{v2 test \dsr{} by severity. \rev{Pix2Pix leads at $s\ge3$, and true-kernel Wiener leads at $s=1$ and 2. The DDPM curves (E2) are pending.}}
+\caption{v2 test \dsr{} by severity. Pix2Pix leads at $s\ge3$, and true-kernel Wiener leads at $s=1$ and 2. The DDPM curves (E2) are pending.}
 \label{fig:dsr}
 \end{figure}
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/samples_col.pdf}
-\caption{v2 test examples. \rev{Failed motion-blur outputs can look sharp despite errors in their data modules.}}
+\caption{v2 test examples. Failed motion-blur outputs can look sharp despite errors in their data modules.}
 \label{fig:samples}
 \end{figure}
 
 \textbf{E1': Pix2Pix baseline on v2} (Table~\ref{tab:v2}, Figures~\ref{fig:dsr}--\ref{fig:samples}).
 \begin{itemize}
-\item \rev{\textbf{Highest overall \dsr{}} (58.1\%). At severities 4 and 5, Pix2Pix yields 36.8\% and 19.1\%, compared with 18.9\% and 7.0\% for true-kernel Wiener. All 240 already-decodable inputs still decode after restoration.}
+\item \textbf{Highest overall \dsr{}} (58.1\%). At severities 4 and 5, Pix2Pix yields 36.8\% and 19.1\%, compared with 18.9\% and 7.0\% for true-kernel Wiener. All 240 already-decodable inputs still decode after restoration.
 \item \textbf{Weak on motion blur} (25.8\% vs.\ 38.9\% for oracle Wiener). All 52 of its failures at $s\le2$ are motion-blurred; Gaussian and disk blur are essentially solved up to $s=2$--3.
-\item \textbf{All-or-nothing hallucinations.} Median PSNR is 67.7\,dB on successes vs.\ 14.2\,dB on failures. \rev{The failure examples retain recognizable finder patterns but contain incorrect data modules (Figure~\ref{fig:samples}).}
-\item \textbf{Complementary errors.} \rev{An offline comparison of saved Pix2Pix and true-kernel Wiener scores found that 65.8\% of images decoded with at least one method. This is the coverage of two separately scored outputs under oracle selection.} Smaller modules (82.8/63.9/45.7\% for versions 1/2/3) and lower capture resolution hurt.
+\item \textbf{All-or-nothing hallucinations.} Median PSNR is 67.7\,dB on successes vs.\ 14.2\,dB on failures. The failure examples retain recognizable finder patterns but contain incorrect data modules (Figure~\ref{fig:samples}).
+\item \textbf{Complementary errors.} An offline comparison of saved Pix2Pix and true-kernel Wiener scores found that 65.8\% of images decoded with at least one method. This is the coverage of two separately scored outputs under oracle selection. Smaller modules (82.8/63.9/45.7\% for versions 1/2/3) and lower capture resolution hurt.
 \end{itemize}
 
+\textbf{Research log.} We fixed a ZBar installation failure and recovered results from the executed notebook after Colab shut down before Drive finished saving. We now save and flush results before the browser download. Pix2Pix training averaged about 2.5 minutes per epoch on v1 (A100) and 4.5 minutes on v2 (L4).
+
 \textbf{Planned experiments.}
-\rev{\textbf{E2 (recovery).} Score one sample per test image for each DDIM step budget. Use the same metrics as Pix2Pix, report paired bootstrap 95\% intervals for the overall \dsr{} difference, and show the severity and blur breakdowns (Table~\ref{tab:v2}, Figure~\ref{fig:dsr}).}
+\textbf{E2 (recovery).} Score one sample per test image for each DDIM step budget. Use the same metrics as Pix2Pix, report paired bootstrap 95\% intervals for the overall \dsr{} difference, and show the severity and blur breakdowns (Table~\ref{tab:v2}, Figure~\ref{fig:dsr}).
 
-\rev{\textbf{E3 (inference cost).} Plot \dsr{} against mean ms/image for Pix2Pix and the three DDIM budgets. Remeasure both on the same GPU with batch size one, matched precision, 20 warm-up calls, and 200 CUDA-synchronized timings. Time generation from an on-device input, including all DDIM steps, with disk I/O and decoding excluded.}
+\textbf{E3 (inference cost).} Plot \dsr{} against mean ms/image for Pix2Pix and the three DDIM budgets using the final column of Table~\ref{tab:v2}. Remeasure both on the same GPU with batch size one, matched precision, 20 warm-up calls, and 200 CUDA-synchronized timings. Time generation from an on-device input, including all DDIM steps. Measure disk I/O and decoding outside this timing.
 
-\rev{\textbf{E4 (sample diversity).} We plan to compare exact-payload best-of-$N$ at $N\in\{1,4,16\}$ using independent diffusion noise draws and repeated Pix2Pix dropout draws, and report total generation time at each $N$. The existing Pix2Pix score uses one output per image. Best-of-$N$ will use the known payload to count whether any candidate is correct.}
-
-\rev{\textbf{Refined hypothesis.} The proposed diffusion gains should be largest on motion blur and at $s\ge4$. We expect Pix2Pix to remain faster because one generator pass replaces 10--50 denoising passes. E3 tests the magnitude of that speed gap.}
+\textbf{Refined hypothesis.} The proposed diffusion gains should be largest on motion blur and at $s\ge4$. We expect Pix2Pix to remain faster because one generator pass replaces 10--50 denoising passes. E3 tests the magnitude of that speed gap.
 
 % =====================================================================
 \section{Plan, Human Work \& AI Use}
@@ -181,43 +185,36 @@ Cond.\ DDPM, DDIM $T{=}50$ & & & & & & & & & & & & \\
 \toprule
 Date & Remaining milestone & Owner\\
 \midrule
-\rev{Nov 21--25} & \rev{Slurm smoke test, small-set overfit, v2 training (E2)} & Divyansh, Sai\\
-Nov 25--28 & \rev{Matched latency and sampling runs (E3/E4), evaluation tables} & \rev{Divyansh, Sai, Amey}\\
-Nov 28--Dec 1 & \rev{Liaison meeting 2 and optional future test on photos of printed QR codes} & All; Amey\\
-Dec 2 / Dec 4 & Poster PDF / presentation & All\\
+Nov 21--25 & Slurm smoke test, small-set overfit, v2 training (E2) & Divyansh, Sai\\
+Nov 25--28 & DDIM step sweep, matched latency (E3), evaluation tables & Divyansh, Sai, Amey\\
+Nov 28--Dec 1 & Liaison meeting 2 and optional test on photos of printed QR codes & All, Amey\\
+Dec 2 & Poster PDF & All\\
+Dec 4 & Poster presentation & All\\
 Dec 10 & Final summary + code & All\\
 \bottomrule
 \end{tabular}}
 
-\rev{If Slurm access or GPU time is limited, the first deliverable is one v2 checkpoint and its 25-step DDIM DSR and latency on the held-out split. The other step budgets and repeated sampling follow when compute is available. Amey owns the evaluation harness and results tables.}
+If Slurm access or GPU time is limited, the first deliverable is one v2 checkpoint and its 25-step DDIM DSR and latency on the held-out split. The other step budgets follow when compute is available. Amey owns the evaluation harness and results tables.
 
-\rev{\textbf{Done primarily by humans.} The team chose the task, models, hypothesis, and benchmark redesign. Amey ran the Colab experiments. Divyansh and Sai own the planned Slurm and DDPM work.}
+\textbf{Code overview.} Our generator renders each clean code, applies a degradation, and saves the pair with its payload and blur parameters. The verifier checks alignment and decodes the clean images. The training notebook passes pairs to Pix2Pix, and our evaluator matches saved predictions to their targets and scores them alongside the classical baselines.
 
-\textbf{AI use.} \rev{Claude (Anthropic Cowork) helped write the dataset generator, verifier, evaluation code and notebook. It also proposed the v2 pipeline, ran pilots and classical baselines, and helped analyze results and produce figures. Claude drafted the report from project records. Codex audited the proposal feedback and revised this draft against the proposal, source papers, code, and results. These drafting uses go beyond the proposal's initial plan.} A per-component record is in \texttt{docs/ai\_use.md}.
+\textbf{Done primarily by humans.} The team chose the task, models, hypothesis, and benchmark redesign. Amey ran the Colab experiments. Divyansh and Sai own the planned Slurm and DDPM work.
 
-\textbf{Verification.} Known-input tests (ground truth gives 100\% \dsr{}; raw inputs give the checker's rate). Bit-level regression checks when code changed (v1 unchanged after adding v2). End-to-end CPU dry runs before GPU time. Suspicious results checked from several angles (v1's 100\%). \rev{The v2 classical-baseline results matched byte for byte between Colab and our local x86 run.}
+\textbf{AI use.} Claude (Anthropic Cowork) helped write the data and training code, design v2, run the pilots and classical baselines, and draft the report and figures. Codex helped edit the report. We checked the evaluation on known inputs and compared reported results with saved outputs.
 
-\textbf{Planned AI use.} DDPM boilerplate only (dataloader, Slurm scripts, DDIM loop around \texttt{diffusers}, plots), verified by overfitting a few images and using the same \dsr{} code. LaTeX and tables for the poster and final report. The team designs the experiments and owns the conclusions.
+\textbf{Verification.} Known-input tests (ground truth gives 100\% \dsr{}; raw inputs give the checker's rate). Bit-level regression checks when code changed (v1 unchanged after adding v2). End-to-end CPU dry runs before GPU time. Suspicious results checked from several angles (v1's 100\%). The v2 classical-baseline results matched byte for byte between Colab and our local x86 run.
+
+\textbf{Planned AI use.} We may use AI for DDPM data-loading and plotting code. We will check it with a small overfit run and the same \dsr{} evaluator.
 
 % =====================================================================
 \section{Thought-Experiment on Compute}
-\rev{\textbf{Recorded usage.} Colab logs record 1.66 A100-40GB session hours (0.53 for Facades training and 1.03 for v1 Pix2Pix training) and 1.93 L4 session hours (1.87 for v2 Pix2Pix training). \textbf{Estimated cost.} Using illustrative rates of \$3.67/h and \$0.71/h puts the cost equivalent of those Colab runs at \$7.46.}
+\textbf{Recorded usage.} Colab logs record 1.66 A100-40GB session hours (0.53 for Facades training and 1.03 for v1 Pix2Pix training) and 1.93 L4 session hours (1.87 for v2 Pix2Pix training). At \href{https://cloud.google.com/products/compute/pricing/accelerator-optimized}{Google Cloud's Iowa on-demand rates} of about \$3.67/h for an A100 40GB VM and \$0.71/h for an L4 VM, that usage is equivalent to \$7.46 in compute.
 
-\rev{\textbf{Hypothetical \$1,000 plan.} With about 270 A100-hours at the illustrative rate, we would allocate about 120 hours to larger diffusion models and noise-schedule sweeps, 60 to runs with three seeds per method including 200-epoch \emph{QR} Pix2Pix training, 50 to testing a 100{,}000-pair v2 dataset, and 40 to best-of-$N$ up to $N{=}64$ and DDIM step sweeps. These are proposed uses of additional compute.}
+\textbf{Hypothetical \$1,000 plan.} We would use about 270 A100-hours: 120 for larger diffusion models and noise schedules, 60 for three-seed runs including 200-epoch QR Pix2Pix training, 50 for training on 100{,}000 v2 pairs, and 40 for DDIM step sweeps and best-of-$N$ sampling. On the same 1{,}000 v2 test images, we would generate 1, 4, 16, or 64 candidates per image using fresh diffusion noise or Pix2Pix dropout draws. We would report the fraction of images with at least one candidate matching the known payload and the total generation time for each sample count.
+
+\textbf{\$450 AWS-credit scenario.} We would budget \$350 for one v2 diffusion model and \$100 for matched timing and a sampling sweep up to 16 candidates per image.
 
 \bibliographystyle{plainnat}
-% Highlight the revised and newly cited entries in the BibTeX output.
-\begingroup
-\small
-\expandafter\def\csname revisedbib@zheng2023ehfp\endcsname{}
-\expandafter\def\csname revisedbib@vangennip2015qr\endcsname{}
-\let\originalbibitem\bibitem
-\RenewDocumentCommand{\bibitem}{o m}{%
-  \color{black}%
-  \IfNoValueTF{#1}{\originalbibitem{#2}}{\originalbibitem[#1]{#2}}%
-  \ifcsname revisedbib@#2\endcsname\color{revisionmaroon}\fi
-}
 \bibliography{references}
-\endgroup
 
 \end{document}
