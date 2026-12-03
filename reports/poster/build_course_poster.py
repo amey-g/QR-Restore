@@ -4,9 +4,10 @@ from xml.etree import ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from build_poster import (
-    A, BLUE, DIFFUSION, DIRECT, FROST, GRID, HERE, INK, MAROON, METHODS, MUTED,
-    NAVY, NAVY_INK, OLIVE, P, PACKAGE_REL, PIX2PIX, PROJECT, R, ROSE, TYPES, WHITE,
-    Poster, blur, ddpm_ms, diffusion_gain, noise_count, paired_row, severity,
+    A, BLUE, DIFFUSION, DIRECT, FROST, GRID, GROUP_NUMBER, HERE, INK, MAROON, METHODS, MUTED,
+    NAVY, NAVY_INK, OLIVE, P, PACKAGE_REL, PIX2PIX, PROJECT, PROJECT_SUBTITLE,
+    PROJECT_TITLE, R, ROSE, TEAM_MEMBERS, TYPES, WHITE,
+    Poster, blur, ddpm_ms, diffusion_gain, model_paths, noise_count, paired_row, severity,
     shuffled_row, speedup, summary, unet_ms, velocity_count, win,
 )
 
@@ -115,40 +116,7 @@ def make_panels():
 
     canvas = slide("Three ways to restore the same input",
                    "The same blurred QR image guides each model. The same decoder scores each restoration.")
-    methods = (
-        ("Pix2Pix GAN", "The generator restores the image", "1 pass", MAROON),
-        ("Direct U-Net", "Predicts white-pixel probabilities", "1 pass", OLIVE),
-        ("Conditional DDPM", "Starts from noise and refines the image", "10 updates", BLUE),
-    )
-    middle_y = 4.12
-    canvas.line(2.52, middle_y, 2.83, middle_y, MUTED, 1.5)
-    canvas.line(2.83, middle_y - 1.46, 2.83, middle_y + 1.46, MUTED, 1.5)
-    canvas.line(8.09, middle_y - 1.46, 8.09, middle_y + 1.46, MUTED, 1.5)
-    canvas.line(8.09, middle_y, 8.32, middle_y, MUTED, 1.5)
-    for i, (title, body, count, color) in enumerate(methods):
-        center_y = middle_y + (i - 1) * 1.46
-        y = center_y - .56
-        canvas.text(2.84, center_y - .20, .23, .36, "→", 15, MUTED, align="ctr")
-        canvas.line(7.79, center_y, 8.09, center_y, MUTED, 1.5)
-        with canvas.panel(title, 3.07, y, 4.72, 1.12):
-            canvas.box(3.07, y, 4.72, 1.12, WHITE, GRID, radius=True)
-            canvas.box(3.08, y + .09, .07, .94, color)
-            canvas.text(3.26, y + .13, 2.94, .32, title, 17, color, bold=True)
-            canvas.text(6.34, y + .15, 1.27, .27, count, 14, color, bold=True, align="r")
-            canvas.text(3.26, y + .60, 4.35, .31, body, 15, INK)
-    with canvas.panel("Shared input", .74, 3.10, 1.78, 2.04):
-        canvas.box(.74, 3.10, 1.78, 2.04, FROST, GRID, radius=True)
-        canvas.picture(.98, 3.27, 1.30, "Blurred input", crop(2, 0))
-        canvas.text(.82, 4.70, 1.62, .30, "Blurred QR", 16, NAVY, bold=True, align="ctr")
-    canvas.text(8.29, middle_y - .20, .22, .36, "→", 15, MUTED, align="ctr")
-    with canvas.panel("Shared evaluation", 8.50, 3.10, 1.73, 2.04):
-        canvas.box(8.50, 3.10, 1.73, 2.04, FROST, GRID, radius=True)
-        canvas.text(8.61, 3.58, 1.51, .62, "Decode each\nrestoration", 15, NAVY, bold=True, align="ctr")
-        canvas.text(8.61, 4.39, 1.51, .62, "Check exact\npayload", 14, INK, align="ctr")
-    canvas.box(.75, 6.49, 9.48, .91, FROST, GRID, radius=True)
-    canvas.text(.95, 6.68, 9.08, .64,
-                "Direct U-Net and DDPM share a U-Net backbone. They learn different targets and generate images differently.",
-                16, NAVY, bold=True)
+    model_paths(canvas, .74, 2.10)
     canvas.text(.80, 7.64, 9.4, .31, "Methods  ·  Isola et al. (2017)  ·  Ho et al. (2020)  ·  Song et al. (2021)  ·  Saharia et al. (2022)",
                 12, MUTED)
     panels.append(("Methods", canvas, (
@@ -266,17 +234,36 @@ def make_panels():
     return panels
 
 
+def header_panels():
+    group, title, team = Poster(), Poster(), Poster()
+    for canvas in (group, title, team):
+        canvas.next_id = 200
+    group.text(.35, .22, 10.30, 1.22, GROUP_NUMBER, 58, INK, bold=True, align="ctr", anchor="ctr")
+    title.text(.35, .24, 10.30, .60, f"{PROJECT_TITLE}:", 30, INK, bold=True, align="ctr")
+    title.text(.35, .92, 10.30, .47, PROJECT_SUBTITLE, 24, INK, align="ctr")
+    team.text(.35, .22, 10.30, 1.22, ", ".join(TEAM_MEMBERS), 31, INK, align="ctr", anchor="ctr")
+    return group, title, team
+
+
+def append_shapes(tree, canvas):
+    shapes = ET.fromstring(f'<items xmlns:p="{P}" xmlns:a="{A}" xmlns:r="{R}">{"".join(canvas.items)}</items>')
+    tree.extend(shapes)
+    return shapes
+
+
 def patch_template(destination):
     panels = make_panels()
     updates = {}
     with ZipFile(TEMPLATE) as template:
-        for index in range(1, 4):
+        for index, canvas in enumerate(header_panels(), 1):
             filename = f"ppt/slides/slide{index}.xml"
             page = ET.fromstring(template.read(filename))
             tree = page.find(f"./{tag(P, 'cSld')}/{tag(P, 'spTree')}")
             for shape in list(tree):
-                if any(node.text == "DO NOT PUT ANYTHING HERE" for node in shape.iter(tag(A, "t"))):
+                if any(node.text and node.text.strip() in {"GROUP NUMBER", "PROJECT TITLE", "PROJECT MEMBERS", "DO NOT PUT ANYTHING HERE"}
+                       for node in shape.iter(tag(A, "t"))):
                     tree.remove(shape)
+            append_shapes(tree, canvas)
             updates[filename] = page
 
         for index, (title, canvas, notes) in enumerate(panels, 4):
@@ -285,7 +272,7 @@ def patch_template(destination):
             scene = page.find(tag(P, "cSld"))
             scene.set("name", title)
             tree = scene.find(tag(P, "spTree"))
-            shapes = ET.fromstring(f'<items xmlns:p="{P}" xmlns:a="{A}" xmlns:r="{R}">{"".join(canvas.items)}</items>')
+            shapes = append_shapes(tree, canvas)
             pictures = list(shapes.iter(tag(A, "blip")))
             if pictures:
                 relationships_path = f"ppt/slides/_rels/slide{index}.xml.rels"
@@ -297,7 +284,6 @@ def patch_template(destination):
                 for picture in pictures:
                     picture.set(tag(R, "embed"), ART_RELATIONSHIP)
                 updates[relationships_path] = relationships
-            tree.extend(shapes)
             updates[filename] = page
 
             notes_path = f"ppt/notesSlides/notesSlide{index}.xml"
