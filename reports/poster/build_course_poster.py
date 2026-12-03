@@ -68,17 +68,17 @@ def make_panels():
     canvas = slide("Can we recover the original QR payload?",
                    "QR-Restore compares single-pass and diffusion models under the same synthetic camera degradations.")
     labeled_image(canvas, .75, 2.32, 2.5, "Blurred input", 2, 0)
-    canvas.text(3.36, 3.26, .52, .52, "→", 30, BLUE, align="ctr")
-    labeled_image(canvas, 4.00, 2.32, 2.5, "Clean target", 2, 2)
+    labeled_image(canvas, 3.80, 2.32, 2.5, "Ground truth", 2, 2)
     callout(canvas, 6.80, 2.31, 3.42, 3.15, "The task",
             "Recover the exact text encoded before blur. The finder patterns locate the symbol. The data modules carry the payload.",
             size=17)
     kpi(canvas, .75, 6.20, 4.57, percent("blurred_input"), "Blurred input  ·  exact recovery", METHODS["blurred_input"][1])
     kpi(canvas, 5.57, 6.20, 4.65, percent(DIRECT), "Direct U-Net  ·  exact recovery", OLIVE)
     panels.append(("Motivation", canvas, (
-        "Open in 30 seconds. We asked whether a model can recover the exact QR payload from a simulated blurry capture. "
-        "On 1,000 held-out inputs, the raw decode rate was 24.0% and the best model reached 86.3%. "
-        "Point out that the paired images here are an input and its clean ground truth.")))
+        "Point to the QR pair, then go straight to the results chart. Say: We wanted to recover the exact text inside a blurry QR code. "
+        "A restoration can look sharp and still fail to scan, so we checked whether a decoder returned the original text. "
+        "On the same 1,000 test images, the blurred inputs got 24.0%, Pix2Pix got 58.1%, diffusion got 75.6%, "
+        "and our direct U-Net got 86.3%. Then point to the methods diagram to explain how we got there.")))
 
     canvas = slide("A controlled camera-capture benchmark",
                    "10,000 aligned 256 × 256 pairs with unique payloads and five severity levels.")
@@ -114,21 +114,49 @@ def make_panels():
         "We also recorded decoding after Otsu thresholding, PSNR, and SSIM.")))
 
     canvas = slide("Three ways to restore the same input",
-                   "Each model receives only the degraded image at test time.")
-    methods = [
-        ("Pix2Pix GAN", "A grayscale U-Net generator learns with a PatchGAN discriminator and L1 reconstruction loss. One pass.", MAROON),
-        ("Direct U-Net", "Predicts clean pixel probabilities using binary cross-entropy. One pass.", OLIVE),
-        ("Conditional velocity DDPM", "Predicts diffusion velocity from the blurred input and noisy target. "
-         "Samples with 10 DDIM steps and trailing spacing.", BLUE),
-    ]
-    for i, (title, body, color) in enumerate(methods):
-        callout(canvas, .75, 2.08 + 1.81 * i, 9.48, 1.58, title, body, color=color, size=16)
+                   "The same blurred QR image guides each model. The same decoder scores each restoration.")
+    methods = (
+        ("Pix2Pix GAN", "The generator restores the image", "1 pass", MAROON),
+        ("Direct U-Net", "Predicts white-pixel probabilities", "1 pass", OLIVE),
+        ("Conditional DDPM", "Starts from noise and refines the image", "10 updates", BLUE),
+    )
+    middle_y = 4.12
+    canvas.line(2.52, middle_y, 2.83, middle_y, MUTED, 1.5)
+    canvas.line(2.83, middle_y - 1.46, 2.83, middle_y + 1.46, MUTED, 1.5)
+    canvas.line(8.09, middle_y - 1.46, 8.09, middle_y + 1.46, MUTED, 1.5)
+    canvas.line(8.09, middle_y, 8.32, middle_y, MUTED, 1.5)
+    for i, (title, body, count, color) in enumerate(methods):
+        center_y = middle_y + (i - 1) * 1.46
+        y = center_y - .56
+        canvas.text(2.84, center_y - .20, .23, .36, "→", 15, MUTED, align="ctr")
+        canvas.line(7.79, center_y, 8.09, center_y, MUTED, 1.5)
+        with canvas.panel(title, 3.07, y, 4.72, 1.12):
+            canvas.box(3.07, y, 4.72, 1.12, WHITE, GRID, radius=True)
+            canvas.box(3.08, y + .09, .07, .94, color)
+            canvas.text(3.26, y + .13, 2.94, .32, title, 17, color, bold=True)
+            canvas.text(6.34, y + .15, 1.27, .27, count, 14, color, bold=True, align="r")
+            canvas.text(3.26, y + .60, 4.35, .31, body, 15, INK)
+    with canvas.panel("Shared input", .74, 3.10, 1.78, 2.04):
+        canvas.box(.74, 3.10, 1.78, 2.04, FROST, GRID, radius=True)
+        canvas.picture(.98, 3.27, 1.30, "Blurred input", crop(2, 0))
+        canvas.text(.82, 4.70, 1.62, .30, "Blurred QR", 16, NAVY, bold=True, align="ctr")
+    canvas.text(8.29, middle_y - .20, .22, .36, "→", 15, MUTED, align="ctr")
+    with canvas.panel("Shared evaluation", 8.50, 3.10, 1.73, 2.04):
+        canvas.box(8.50, 3.10, 1.73, 2.04, FROST, GRID, radius=True)
+        canvas.text(8.61, 3.58, 1.51, .62, "Decode each\nrestoration", 15, NAVY, bold=True, align="ctr")
+        canvas.text(8.61, 4.39, 1.51, .62, "Check exact\npayload", 14, INK, align="ctr")
+    canvas.box(.75, 6.49, 9.48, .91, FROST, GRID, radius=True)
+    canvas.text(.95, 6.68, 9.08, .64,
+                "Direct U-Net and DDPM share a U-Net backbone. They learn different targets and generate images differently.",
+                16, NAVY, bold=True)
     canvas.text(.80, 7.64, 9.4, .31, "Methods  ·  Isola et al. (2017)  ·  Ho et al. (2020)  ·  Song et al. (2021)  ·  Saharia et al. (2022)",
                 12, MUTED)
     panels.append(("Methods", canvas, (
-        "Distinguish adversarial training, direct supervised restoration, and conditional diffusion. "
-        "The direct and diffusion models use the same basic U-Net architecture with different training targets and inference paths. "
-        "Pix2Pix has its own generator and discriminator. All methods get the blurred QR image without blur metadata.")))
+        "Trace the shared input, the three rows, and the shared decoder. Pix2Pix and the direct model each produce one image in one pass. "
+        "Diffusion starts from random noise and uses the blurred input throughout ten DDIM updates. When asked why U-Net, explain that "
+        "the encoder sees the larger QR patterns and skip connections help the decoder place small squares and edges. For questions about "
+        "training: Pix2Pix combines L1 and a PatchGAN loss, direct U-Net uses binary cross-entropy, and DDPM predicts velocity. The direct "
+        "model uses an all-zero second channel and timestep zero so it can use the same backbone as DDPM.")))
 
     canvas = slide("Validation changed the diffusion recipe",
                    "The pilot compared prediction targets, training budgets, and DDIM step counts before testing.")
@@ -173,12 +201,14 @@ def make_panels():
         canvas.text(9.08, y - .035, 1.12, .45, percent(method), 19, INK, bold=True, align="r")
     callout(canvas, .73, 5.78, 4.65, 1.82, "Pixel fidelity  ·  PSNR / SSIM",
             "Direct   47.37 dB / 0.9861\nDDPM   32.94 dB / 0.9595\nPix2Pix   39.07 dB / 0.8473", size=15)
-    callout(canvas, 5.60, 5.78, 4.62, 1.82, f"{speedup:.1f}× faster on the T4",
+    callout(canvas, 5.60, 5.78, 4.62, 1.82, f"{speedup:.1f}× faster than DDPM on T4",
             f"Direct U-Net   {unet_ms:.1f} ms/image\nVelocity DDPM   {ddpm_ms:.1f} ms/image", color=OLIVE, size=16)
     panels.append(("Held-out results", canvas, (
         "Lead with exact payload recovery. The direct model reaches 86.3%, the DDPM reaches 75.6%, Pix2Pix reaches 58.1%, "
         "and blurred input reaches 24.0%. The DDPM decodes more payloads than Pix2Pix even with lower PSNR. "
-        "Direct U-Net is roughly 8.6 times faster than DDPM in matched T4 generation timing.")))
+        "Direct U-Net took about 17 milliseconds per image versus 149 for DDPM on the same T4. That timing measures image generation. "
+        "Pixel-wise training is a plausible reason the direct model works well here. The benchmark compares complete setups, so we would "
+        "need a controlled experiment to isolate the effect of the loss.")))
 
     canvas = slide("Motion blur and severe degradation",
                    "The diffusion gain over Pix2Pix was largest on motion blur among the three blur types.")
@@ -212,12 +242,12 @@ def make_panels():
         canvas.text(x + .10, 6.93, 2.78, .36,
                     f'{label}  {blur[(method, "motion")]:.1f}%', 14, WHITE, bold=True, align="ctr")
     panels.append(("Failure analysis", canvas, (
-        "Point to severity four and five. Direct U-Net is strongest throughout, but there is still substantial headroom at level five. "
+        "Say: We expected diffusion to help most on motion blur, and that's where it gained the most over Pix2Pix. "
         "For motion blur, the raw input recovered 4.8%, Pix2Pix 25.8%, DDPM 55.4%, and the direct model 78.0%. "
-        "This supports the motion-blur part of the original diffusion hypothesis.")))
+        "Point to severity five and say that even our best model recovered only about 56%. Real camera photos are the next test.")))
 
     canvas = slide("What we learned",
-                   "For our paired synthetic benchmark, a direct supervised model gave the best recovery and speed.")
+                   "Direct U-Net recovered the most payloads and generated images faster than DDPM on the same T4.")
     callout(canvas, .74, 2.17, 9.49, 1.66, "Direct U-Net recovered 107 additional payloads",
             f'It kept all DDPM successes. Paired gain +{float(win["difference_pp"]):.1f} percentage points, '
             f'95% bootstrap CI [{float(win["ci95_low_pp"]):.1f}, {float(win["ci95_high_pp"]):.1f}].', color=OLIVE, size=17)
